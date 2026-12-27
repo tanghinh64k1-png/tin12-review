@@ -1,0 +1,21 @@
+{
+  "name": "tin12-review",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web ôn tập Tin học 12 HKI (Trắc nghiệm 4 lựa chọn & Đúng/Sai) chia theo từng bài học, giao diện lấy cảm hứng từ Lusion.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "parse": "node scripts/parse-docx.mjs"
+  },
+  "dependencies": {
+    "gsap": "^3.12.5",
+    "lenis": "^1.1.18",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.7"
+  }
+}
