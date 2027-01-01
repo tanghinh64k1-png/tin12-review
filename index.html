@@ -6,7 +6,7 @@
     <title>TIN 12 LAB — Ôn tập cuối kì HKI</title>
     <meta
       name="description"
-      content="Web ôn tập môn Tin học 12 HKI chia theo từng bài (Bài 1–13), hỗ trợ trắc nghiệm 4 lựa chọn & Đúng/Sai chuẩn THPT 2025."
+      content="Web ôn tập môn Tin học 12 HKI chia theo từng bài (Bài 1–13), hỗ trợ trắc nghiệm 4 lựa chọn và Đúng/Sai chuẩn thang điểm THPT 2025."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -16,14 +16,8 @@
     />
   </head>
   <body>
-    <!-- Custom Magnetic Cursor -->
-    <div class="cursor-dot" aria-hidden="true"></div>
-    <div class="cursor-ring" aria-hidden="true"></div>
-
-    <!-- Ambient Noise & Gradient -->
+    <!-- Subtle Noise Backdrop -->
     <div class="ambient-bg" aria-hidden="true">
-      <div class="ambient-orb orb-1"></div>
-      <div class="ambient-orb orb-2"></div>
       <div class="noise-overlay"></div>
     </div>
 
@@ -34,7 +28,7 @@
     <header class="site-header" id="site-header">
       <div class="container header-inner">
         <button class="brand magnetic" data-nav="home" type="button">
-          <span class="brand-mark"></span>
+          <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-text">TIN 12 <em>LAB</em></span>
         </button>
 
@@ -42,7 +36,7 @@
           <button class="nav-btn is-active" data-nav="home" type="button">Bài học</button>
           <button class="nav-btn" data-nav="mistakes" type="button">
             Ôn câu sai
-            <span class="nav-badge" id="nav-wrong-count">0</span>
+            <span class="nav-badge is-zero" id="nav-wrong-count">0</span>
           </button>
           <button class="nav-btn" data-nav="history" type="button">Lịch sử</button>
         </nav>
@@ -62,29 +56,24 @@
         <!-- Hero -->
         <div class="hero container">
           <div class="hero-content">
-            <div class="hero-eyebrow">
-              <span class="eyebrow-dot"></span>
-              ÔN TẬP CUỐI KÌ HKI · TIN HỌC 12
-            </div>
+            <div class="hero-eyebrow">Ôn tập cuối kì HKI, Tin học 12</div>
 
             <h1 class="hero-title">
               <span class="hero-line-wrap"><span class="hero-title-line">LÀM CHỦ</span></span>
-              <span class="hero-line-wrap"><span class="hero-title-line gradient-text">TIN HỌC 12</span></span>
+              <span class="hero-line-wrap"><span class="hero-title-line hero-title-accent">TIN HỌC 12</span></span>
               <span class="hero-line-wrap"><span class="hero-title-line">THEO TỪNG BÀI.</span></span>
             </h1>
 
             <p class="hero-sub">
-              289 câu hỏi chia gọn theo từng bài từ <strong>Bài 1 đến Bài 13</strong>. Đầy đủ
-              <strong>Trắc nghiệm 4 lựa chọn</strong> &amp; <strong>Đúng / Sai</strong> chuẩn thang
+              <strong id="hero-total-questions">--</strong> câu hỏi chia gọn theo từng bài từ
+              <strong id="hero-lesson-range">Bài 1 đến Bài 13</strong>. Đầy đủ
+              <strong>Trắc nghiệm 4 lựa chọn</strong> và <strong>Đúng / Sai</strong> chuẩn thang
               điểm THPT 2025.
             </p>
 
             <div class="hero-actions">
               <button class="btn-primary magnetic" id="btn-scroll-lessons" type="button">
                 <span>Chọn bài ôn tập</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M5 12h14M13 5l7 7-7 7" />
-                </svg>
               </button>
               <button class="btn-secondary magnetic" id="btn-hero-wrong" type="button">
                 Ôn lại câu sai (<span id="hero-wrong-count">0</span>)
@@ -93,22 +82,22 @@
 
             <div class="hero-stats" id="hero-stats">
               <div class="stat-pill">
-                <strong id="stat-total-lessons">10</strong>
+                <strong id="stat-total-lessons">--</strong>
                 <span>Bài học</span>
               </div>
               <div class="stat-pill">
-                <strong id="stat-total-mcq">193</strong>
+                <strong id="stat-total-mcq">--</strong>
                 <span>Câu trắc nghiệm</span>
               </div>
               <div class="stat-pill">
-                <strong id="stat-total-tf">96</strong>
+                <strong id="stat-total-tf">--</strong>
                 <span>Câu Đúng / Sai</span>
               </div>
             </div>
           </div>
 
           <div class="scroll-hint" aria-hidden="true">
-            <span>CUỘN ĐỂ XEM TỪNG BÀI</span>
+            <span>Cuộn để xem từng bài</span>
             <div class="scroll-line"></div>
           </div>
         </div>
@@ -117,11 +106,10 @@
         <div class="lessons-section container" id="lessons-section">
           <div class="section-head">
             <div>
-              <span class="section-kicker">CHƯƠNG TRÌNH HKI</span>
               <h2 class="section-title">Ôn tập theo từng bài</h2>
               <p class="section-desc">
                 Bấm <strong>“Luyện bài này”</strong> để ôn ngay 1 bài, hoặc tích chọn nhiều bài để
-                ghép thành đề thi thử tổng hợp ở thanh bên dưới.
+                ghép thành đề tổng hợp bên dưới.
               </p>
             </div>
             <div class="section-tools">
@@ -140,19 +128,16 @@
           <div class="composer-card">
             <div class="composer-top">
               <div>
-                <span class="section-kicker">TÙY CHỈNH PHIÊN ÔN</span>
                 <h2 class="composer-title">Ghép đề theo ý muốn</h2>
                 <p class="composer-subtitle" id="composer-selected-summary">
-                  Đang chọn: <strong>Tất cả 10 bài</strong> (289 câu phù hợp)
+                  Đang tính số câu hỏi phù hợp...
                 </p>
               </div>
               <div class="mode-switch" role="group" aria-label="Chế độ làm bài">
                 <button class="mode-btn is-active" data-mode="practice" type="button">
-                  <span class="mode-dot"></span>
                   Luyện tập
                 </button>
                 <button class="mode-btn" data-mode="exam" type="button">
-                  <span class="mode-dot"></span>
                   Thi thử
                 </button>
               </div>
@@ -205,28 +190,22 @@
 
               <button class="btn-primary btn-lg magnetic" id="btn-start-custom" type="button">
                 <span id="btn-start-label">Bắt đầu làm bài (20 câu)</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M5 12h14M13 5l7 7-7 7" />
-                </svg>
               </button>
             </div>
 
             <div class="scoring-note">
-              <span class="scoring-pill">THANG ĐIỂM ĐÚNG / SAI</span>
-              <span>Đúng 1 ý: <strong>0.1đ</strong></span>
-              <span>·</span>
-              <span>Đúng 2 ý: <strong>0.25đ</strong></span>
-              <span>·</span>
-              <span>Đúng 3 ý: <strong>0.5đ</strong></span>
-              <span>·</span>
-              <span>Đúng 4 ý: <strong>1.0đ</strong></span>
+              <span class="scoring-pill">Thang điểm Đúng / Sai</span>
+              <span>1 ý: <strong>0.1đ</strong></span>
+              <span>2 ý: <strong>0.25đ</strong></span>
+              <span>3 ý: <strong>0.5đ</strong></span>
+              <span>4 ý: <strong>1.0đ</strong></span>
             </div>
           </div>
         </div>
 
         <footer class="site-footer container">
-          <span>TIN 12 LAB · Ôn tập cuối kì HKI</span>
-          <span>Dữ liệu được tách trực tiếp từ đề cương ôn tập · Hoạt động 100% offline trên trình duyệt</span>
+          <span>TIN 12 LAB, ôn tập cuối kì HKI</span>
+          <span>Dữ liệu tách từ đề cương ôn tập, lưu tiến độ trực tiếp trên trình duyệt</span>
         </footer>
       </section>
 
@@ -236,20 +215,20 @@
           <!-- Top Bar -->
           <div class="quiz-topbar">
             <button class="btn-ghost-sm" id="btn-exit-quiz" type="button">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
               </svg>
               <span>Thoát</span>
             </button>
 
             <div class="quiz-meta">
-              <span class="quiz-mode-badge" id="quiz-mode-badge">LUYỆN TẬP</span>
+              <span class="quiz-mode-badge" id="quiz-mode-badge">Luyện tập</span>
               <span class="quiz-title-text" id="quiz-session-title">Bài 1</span>
             </div>
 
             <div class="quiz-topbar-right">
               <div class="quiz-timer" id="quiz-timer" hidden>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v5l3 2" />
                 </svg>
@@ -272,11 +251,11 @@
               </div>
 
               <div class="quiz-nav-bar">
-                <button class="btn-secondary" id="btn-prev-q" type="button">← Câu trước</button>
+                <button class="btn-secondary" id="btn-prev-q" type="button">Câu trước</button>
                 <div class="shortcut-hint" aria-hidden="true">
-                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn · <kbd>Enter</kbd> tiếp
+                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn, <kbd>Enter</kbd> tiếp
                 </div>
-                <button class="btn-primary" id="btn-next-q" type="button">Câu tiếp →</button>
+                <button class="btn-primary" id="btn-next-q" type="button">Câu tiếp</button>
               </div>
             </div>
 
@@ -319,13 +298,23 @@
       </section>
     </main>
 
+    <!-- Native Accessible Confirmation Dialog -->
+    <dialog class="app-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+      <h3 class="app-dialog-title" id="confirm-dialog-title">Xác nhận</h3>
+      <p class="app-dialog-message" id="confirm-dialog-message"></p>
+      <div class="app-dialog-actions">
+        <button class="btn-secondary" id="confirm-dialog-cancel" type="button">Hủy</button>
+        <button class="btn-primary" id="confirm-dialog-ok" type="button">Xác nhận</button>
+      </div>
+    </dialog>
+
     <!-- Image Lightbox -->
     <div class="lightbox" id="lightbox" hidden aria-modal="true" role="dialog">
       <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Đóng">×</button>
       <img id="lightbox-img" src="" alt="Hình minh họa phóng to" />
     </div>
 
-    <!-- Confirm / Toast Container -->
+    <!-- Toast Container -->
     <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
     <script type="module" src="/src/js/main.js"></script>
