@@ -4,16 +4,59 @@ import Lenis from 'lenis';
 
 gsap.registerPlugin(ScrollTrigger);
 
+const DESKTOP_BREAKPOINT = 900;
+const BEAT_THRESHOLDS = [0.22, 0.55, 0.82];
+const BEAT_SCROLL_FRACTIONS = [0.02, 0.36, 0.68, 0.94];
+
 let lenisInstance = null;
+let scrollHandler = null;
 let tickerBound = false;
 let magneticBound = false;
+
 let storyTriggers = [];
+let storyTweens = [];
+let storyResizeHandler = null;
+let activeRunwaySelector = '.story-runway';
+let activeShutterTimeline = null;
+
+function isDesktopScrubMode() {
+  return window.innerWidth >= DESKTOP_BREAKPOINT && !isReducedMotion();
+}
+
+function progressToBeat(progress) {
+  if (progress < BEAT_THRESHOLDS[0]) return 0;
+  if (progress < BEAT_THRESHOLDS[1]) return 1;
+  if (progress < BEAT_THRESHOLDS[2]) return 2;
+  return 3;
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function cleanupStoryScrubbing() {
+  if (storyTweens.length) {
+    storyTweens.forEach((tw) => tw.kill());
+    storyTweens = [];
+  }
+  if (storyTriggers.length) {
+    storyTriggers.forEach((st) => st.kill());
+    storyTriggers = [];
+  }
+  if (storyResizeHandler) {
+    window.removeEventListener('resize', storyResizeHandler);
+    storyResizeHandler = null;
+  }
+}
 
 export function isReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function initSmoothScroll(onScroll) {
+  if (typeof onScroll === 'function') {
+    scrollHandler = onScroll;
+  }
   if (isReducedMotion()) return null;
   if (lenisInstance) return lenisInstance;
 
@@ -26,7 +69,7 @@ export function initSmoothScroll(onScroll) {
 
   lenisInstance.on('scroll', (e) => {
     ScrollTrigger.update();
-    if (onScroll) onScroll(e);
+    if (typeof scrollHandler === 'function') scrollHandler(e);
   });
 
   if (!tickerBound) {
@@ -64,11 +107,12 @@ export function refreshScrollTrigger() {
 
 export function animateHeroEntrance() {
   if (isReducedMotion()) return;
-  // Content stays visible at rest; subtle vertical settle only (no opacity: 0 lock)
+  // Keep hero copy legible at rest (no opacity: 0 lock); subtle vertical settle only
   const lines = gsap.utils.toArray('.hero-title-line');
   if (!lines.length) return;
+  gsap.killTweensOf(lines);
   gsap.from(lines, {
-    y: 26,
+    y: 24,
     duration: 0.72,
     stagger: 0.075,
     ease: 'power3.out',
@@ -76,105 +120,253 @@ export function animateHeroEntrance() {
   });
 }
 
-export function animateStoryChapters(onChapterChange) {
-  // Clean up previous chapter triggers to prevent duplicate callbacks when returning to #home
-  if (storyTriggers.length) {
-    storyTriggers.forEach((st) => st.kill());
-    storyTriggers = [];
-  }
+export function initStoryScrubbing({
+  runwaySelector = '.story-runway',
+  onProgress,
+  onChapterChange,
+} = {}) {
+  cleanupStoryScrubbing();
+  activeRunwaySelector = runwaySelector || '.story-runway';
 
-  const chapters = gsap.utils.toArray('.story-chapter');
-  if (!chapters.length) return () => {};
+  let lastBeat = -1;
+  let currentMode = null;
 
-  const reduced = isReducedMotion();
-  let lastChapter = -1;
-
-  const emitChapter = (idx) => {
-    if (idx === lastChapter) return;
-    lastChapter = idx;
+  const emitBeat = (beatIndex) => {
+    const clamped = Math.max(0, Math.min(3, beatIndex));
+    if (clamped === lastBeat) return;
+    lastBeat = clamped;
     if (typeof onChapterChange === 'function') {
-      onChapterChange(idx);
+      onChapterChange(clamped);
     }
   };
 
-  chapters.forEach((chapter, domIdx) => {
-    const parsed = parseInt(chapter.dataset.chapter ?? '', 10);
-    const chapterIndex = Number.isFinite(parsed) ? parsed : domIdx;
-
-    // Trigger chapter activation as user scrolls through each storytelling chapter
-    const chapterTrigger = ScrollTrigger.create({
-      trigger: chapter,
-      start: 'top 56%',
-      end: 'bottom 44%',
-      onEnter: () => emitChapter(chapterIndex),
-      onEnterBack: () => emitChapter(chapterIndex),
-    });
-    storyTriggers.push(chapterTrigger);
-
-    // Subtle entrance motion on inner chapter elements WITHOUT hiding at opacity: 0 at rest
-    if (!reduced && chapterIndex > 0) {
-      const motionTargets = chapter.querySelectorAll(
-        '.story-eyebrow, .story-heading, .story-lead, .subject-showcase-card, .home-today-card, .story-cta-row'
-      );
-      if (motionTargets.length) {
-        const animTrigger = ScrollTrigger.create({
-          trigger: chapter,
-          start: 'top 84%',
-          once: true,
-          onEnter: () => {
-            gsap.from(motionTargets, {
-              y: 18,
-              duration: 0.56,
-              stagger: 0.045,
-              ease: 'power2.out',
-              clearProps: 'transform',
-            });
-          },
-        });
-        storyTriggers.push(animTrigger);
-      }
+  const emitProgress = (progress) => {
+    const p = clamp01(progress);
+    if (typeof onProgress === 'function') {
+      onProgress(p);
     }
-  });
+    emitBeat(progressToBeat(p));
+  };
 
-  // Immediately report initial chapter matching current viewport scroll
-  const initial = chapters.find((el) => {
-    const r = el.getBoundingClientRect();
-    return r.top <= window.innerHeight * 0.56 && r.bottom >= window.innerHeight * 0.25;
-  });
-  if (initial) {
-    const parsed = parseInt(initial.dataset.chapter ?? '0', 10);
-    emitChapter(Number.isFinite(parsed) ? parsed : 0);
-  } else {
-    emitChapter(0);
-  }
+  const mountDesktop = () => {
+    const runwayEl = document.querySelector(activeRunwaySelector);
+    if (!runwayEl) return;
+
+    const proxy = { p: 0 };
+    const tween = gsap.fromTo(
+      proxy,
+      { p: 0 },
+      {
+        p: 1,
+        ease: 'none',
+        onUpdate: () => emitProgress(proxy.p),
+        scrollTrigger: {
+          trigger: runwayEl,
+          start: 'top top',
+          end: 'bottom bottom',
+          scrub: 0.75,
+          invalidateOnRefresh: true,
+        },
+      }
+    );
+
+    storyTweens.push(tween);
+    if (tween.scrollTrigger) storyTriggers.push(tween.scrollTrigger);
+
+    // Sync immediately with current scroll position on mount / return to #home
+    const rect = runwayEl.getBoundingClientRect();
+    const scrollable = runwayEl.offsetHeight - window.innerHeight;
+    const initialProgress = scrollable > 0 ? clamp01(-rect.top / scrollable) : 0;
+    lastBeat = -1;
+    emitProgress(initialProgress);
+  };
+
+  const mountLightweight = () => {
+    const beats = gsap.utils.toArray('.story-beat');
+    if (!beats.length) {
+      emitBeat(0);
+      return;
+    }
+
+    beats.forEach((beatEl, domIdx) => {
+      const parsed = parseInt(beatEl.dataset.beat ?? '', 10);
+      const beatIndex = Number.isFinite(parsed) ? parsed : domIdx;
+
+      const st = ScrollTrigger.create({
+        trigger: beatEl,
+        start: 'top 56%',
+        end: 'bottom 44%',
+        onEnter: () => emitBeat(beatIndex),
+        onEnterBack: () => emitBeat(beatIndex),
+      });
+      storyTriggers.push(st);
+    });
+
+    const initial = beats.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top <= window.innerHeight * 0.56 && r.bottom >= window.innerHeight * 0.25;
+    });
+    lastBeat = -1;
+    if (initial) {
+      const parsed = parseInt(initial.dataset.beat ?? '0', 10);
+      emitBeat(Number.isFinite(parsed) ? parsed : 0);
+    } else {
+      emitBeat(0);
+    }
+  };
+
+  const syncMode = () => {
+    const nextMode = isDesktopScrubMode() ? 'desktop' : 'lightweight';
+    if (nextMode === currentMode) return;
+    currentMode = nextMode;
+
+    if (storyTweens.length) {
+      storyTweens.forEach((tw) => tw.kill());
+      storyTweens = [];
+    }
+    if (storyTriggers.length) {
+      storyTriggers.forEach((st) => st.kill());
+      storyTriggers = [];
+    }
+
+    if (currentMode === 'desktop') {
+      mountDesktop();
+    } else {
+      mountLightweight();
+    }
+  };
+
+  syncMode();
+
+  let resizeRaf = 0;
+  storyResizeHandler = () => {
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const nextMode = isDesktopScrubMode() ? 'desktop' : 'lightweight';
+      if (nextMode !== currentMode) {
+        syncMode();
+        ScrollTrigger.refresh();
+      }
+    });
+  };
+  window.addEventListener('resize', storyResizeHandler, { passive: true });
 
   return () => {
-    storyTriggers.forEach((st) => st.kill());
-    storyTriggers = [];
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    cleanupStoryScrubbing();
   };
 }
 
-export function animateLessonCards() {
-  if (isReducedMotion()) return;
-  const cards = gsap.utils.toArray('.lesson-card');
-  if (!cards.length) return;
-  // Never hide cards at opacity: 0 waiting for ScrollTrigger
-  ScrollTrigger.batch(cards, {
-    start: 'top 92%',
-    once: true,
-    onEnter: (batch) =>
-      gsap.from(batch, {
-        y: 12,
-        duration: 0.45,
-        stagger: 0.04,
-        ease: 'power2.out',
-        clearProps: 'transform',
-      }),
+export function scrollToBeat(beatIndex) {
+  const idx = Math.max(0, Math.min(BEAT_SCROLL_FRACTIONS.length - 1, Math.round(Number(beatIndex) || 0)));
+
+  if (isDesktopScrubMode()) {
+    const runwayEl = document.querySelector(activeRunwaySelector || '.story-runway');
+    if (runwayEl) {
+      const runwayTop = runwayEl.getBoundingClientRect().top + window.scrollY;
+      const maxScroll = Math.max(0, runwayEl.offsetHeight - window.innerHeight);
+      const targetY = runwayTop + maxScroll * BEAT_SCROLL_FRACTIONS[idx];
+
+      if (lenisInstance) {
+        lenisInstance.scrollTo(targetY, { duration: 1.0 });
+      } else {
+        window.scrollTo({ top: targetY, behavior: 'smooth' });
+      }
+      return;
+    }
+  }
+
+  const targetBeat =
+    document.querySelector(`.story-beat[data-beat="${idx}"]`) ||
+    document.querySelectorAll('.story-beat')[idx];
+  if (!targetBeat) return;
+
+  if (lenisInstance) {
+    lenisInstance.scrollTo(targetBeat, { offset: -72, duration: 0.7 });
+  } else {
+    targetBeat.scrollIntoView({
+      behavior: isReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }
+}
+
+export function playViewTransition(onMidpoint) {
+  const shutter = document.getElementById('view-shutter');
+  if (!shutter || isReducedMotion()) {
+    if (typeof onMidpoint === 'function') onMidpoint();
+    return null;
+  }
+
+  if (activeShutterTimeline) {
+    activeShutterTimeline.kill();
+    activeShutterTimeline = null;
+  }
+  gsap.killTweensOf(shutter);
+
+  let midpointFired = false;
+  const runMidpoint = () => {
+    if (midpointFired) return;
+    midpointFired = true;
+    if (typeof onMidpoint === 'function') {
+      try {
+        onMidpoint();
+      } catch (err) {
+        console.error('[view-shutter] midpoint callback failed:', err);
+      }
+    }
+  };
+
+  gsap.set(shutter, {
+    autoAlpha: 0.92,
+    yPercent: 100,
+    pointerEvents: 'auto',
+    willChange: 'transform, opacity',
   });
+
+  const tl = gsap.timeline({
+    onComplete: () => {
+      gsap.set(shutter, {
+        autoAlpha: 0,
+        yPercent: 0,
+        pointerEvents: 'none',
+        clearProps: 'willChange',
+      });
+      if (activeShutterTimeline === tl) activeShutterTimeline = null;
+    },
+    onInterrupt: () => {
+      gsap.set(shutter, {
+        autoAlpha: 0,
+        yPercent: 0,
+        pointerEvents: 'none',
+        clearProps: 'willChange',
+      });
+    },
+  });
+
+  // Crisp metallic shutter sweep in (0.16s), swap view hidden behind veil, lift out (0.22s)
+  tl.to(shutter, {
+    yPercent: 0,
+    autoAlpha: 1,
+    duration: 0.16,
+    ease: 'power3.in',
+  })
+    .call(runMidpoint)
+    .to(shutter, {
+      yPercent: -100,
+      autoAlpha: 0.88,
+      duration: 0.22,
+      ease: 'power3.out',
+    });
+
+  activeShutterTimeline = tl;
+  return tl;
 }
 
 export function animateViewSwap(viewEl) {
   if (!viewEl || isReducedMotion()) return;
+  gsap.killTweensOf(viewEl);
   gsap.fromTo(
     viewEl,
     { y: 10 },
@@ -184,6 +376,7 @@ export function animateViewSwap(viewEl) {
 
 export function animateQuestionCard(el) {
   if (!el || isReducedMotion()) return;
+  gsap.killTweensOf(el);
   gsap.fromTo(
     el,
     { y: 8 },
@@ -213,7 +406,7 @@ export function bindMagneticButtons() {
 
   document.addEventListener('pointerout', (e) => {
     const btn = e.target.closest('.magnetic');
-    if (!btn) return;
+    if (!btn || btn.contains(e.relatedTarget)) return;
     btn.style.transform = '';
   });
 }

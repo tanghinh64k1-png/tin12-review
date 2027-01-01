@@ -57,12 +57,17 @@ import {
   scrollToSelector,
   refreshScrollTrigger,
   animateHeroEntrance,
-  animateStoryChapters,
+  initStoryScrubbing,
+  scrollToBeat,
+  playViewTransition,
   animateViewSwap,
   animateQuestionCard,
   initCustomCursor,
   bindMagneticButtons,
+  isReducedMotion,
 } from './effects.js';
+
+const DEFAULT_ACCENT = '#e5e8ef';
 
 // ===== MUTABLE APP DATA =====
 let customQuestions = getCustomQuestions();
@@ -138,10 +143,10 @@ function isCodeLikeOption(text = '') {
 }
 
 function hexToRgba(hex, alpha) {
-  const clean = String(hex || '#2dd4bf').replace('#', '');
+  const clean = String(hex || DEFAULT_ACCENT).replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return `rgba(45, 212, 191, ${alpha})`;
+  if (Number.isNaN(num)) return `rgba(229, 232, 239, ${alpha})`;
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
@@ -149,15 +154,15 @@ function hexToRgba(hex, alpha) {
 }
 
 function getContrastInk(hex) {
-  const clean = String(hex || '#2dd4bf').replace('#', '');
+  const clean = String(hex || DEFAULT_ACCENT).replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return '#041311';
+  if (Number.isNaN(num)) return '#050507';
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.58 ? '#09090b' : '#f8fafc';
+  return luminance > 0.58 ? '#050507' : '#f5f5f7';
 }
 
 function subjectStyleVars(accent) {
@@ -222,10 +227,10 @@ function askConfirm({ title = 'Xác nhận', message = '', confirmLabel = 'Xác 
   });
 }
 
-function setDocumentAccent(hex = '#2dd4bf') {
+function setDocumentAccent(hex = DEFAULT_ACCENT) {
   const root = document.documentElement;
   root.style.setProperty('--accent', hex);
-  root.style.setProperty('--accent-soft', hexToRgba(hex, 0.14));
+  root.style.setProperty('--accent-soft', hexToRgba(hex, 0.12));
   root.style.setProperty('--accent-border', hexToRgba(hex, 0.42));
   root.style.setProperty('--accent-ink', getContrastInk(hex));
 }
@@ -292,12 +297,29 @@ function parseHash() {
   return { view: 'home', subjectId: null };
 }
 
+function navigateToView(nextView, opts = {}) {
+  const crossingPortal = nextView !== state.view && (nextView === 'home' || state.view === 'home');
+  if (crossingPortal) {
+    playViewTransition(() => switchView(nextView, opts));
+  } else {
+    switchView(nextView, opts);
+  }
+}
+
 function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
   if (nextView === 'subject') {
     const resolved = getSubjectById(subjectId || state.activeSubjectId) || SUBJECTS[0];
     state.activeSubjectId = resolved.id;
   }
   state.view = nextView;
+
+  const isHome = nextView === 'home';
+  document.body.classList.toggle('is-home', isHome);
+  const siteHeader = document.getElementById('site-header');
+  if (siteHeader) {
+    siteHeader.classList.toggle('is-workspace', !isHome);
+    if (!isHome) siteHeader.classList.remove('is-scrolled');
+  }
 
   const nextHash = nextView === 'subject' ? `#subject/${state.activeSubjectId}` : `#${nextView}`;
   if (pushHash && window.location.hash !== nextHash) {
@@ -308,36 +330,43 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
   const target = document.getElementById(`view-${nextView}`);
   if (target) {
     target.classList.add('is-active');
-    animateViewSwap(target);
+    if (!isHome) animateViewSwap(target);
   }
 
-  // Highlight nav pill (both `subjects` and `subject` keep `9 Môn học` active)
+  // Highlight nav item (both `subjects` and `subject` keep `9 Môn học` active)
   const navKey = nextView === 'subject' ? 'subjects' : nextView;
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.nav === navKey);
   });
 
   const canvas = document.getElementById('hero-canvas');
-  if (nextView === 'home') {
-    setDocumentAccent('#2dd4bf');
+  if (isHome) {
+    setDocumentAccent(DEFAULT_ACCENT);
     canvas?.classList.remove('is-hidden');
-    heroScene?.resume();
-    heroScene?.setAccent('#2dd4bf', 0);
+    heroScene?.resume?.();
+    heroScene?.setActiveSubject?.(-1);
     renderHomeView();
-    animateStoryChapters(onChapterChange);
+    scrollToTop(true);
+    initStoryScrubbing({
+      runwaySelector: '.story-runway',
+      onProgress: (p) => heroScene?.setProgress?.(p),
+      onChapterChange,
+    });
     refreshScrollTrigger();
   } else {
     canvas?.classList.add('is-hidden');
-    heroScene?.pause();
+    heroScene?.setActiveSubject?.(-1);
+    heroScene?.pause?.();
     if (nextView === 'subject') {
       const subject = getSubjectById(state.activeSubjectId);
-      setDocumentAccent(subject?.accent || '#2dd4bf');
+      setDocumentAccent(subject?.accent || DEFAULT_ACCENT);
     } else if (nextView === 'quiz' && state.session?.subjectId) {
       const subject = getSubjectById(state.session.subjectId);
-      setDocumentAccent(subject?.accent || '#2dd4bf');
+      setDocumentAccent(subject?.accent || DEFAULT_ACCENT);
     } else {
-      setDocumentAccent('#2dd4bf');
+      setDocumentAccent(DEFAULT_ACCENT);
     }
+    scrollToTop(true);
   }
 
   if (nextView === 'subjects') renderSubjectsHubView();
@@ -348,7 +377,6 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 
   updateBadges();
   bindMagneticButtons();
-  scrollToTop(true);
 }
 
 function handleHashChange() {
@@ -371,34 +399,42 @@ function handleHashChange() {
   switchView(view, { subjectId, pushHash: false });
 }
 
-function onChapterChange(chapterIdx) {
-  state.activeChapter = chapterIdx;
-  document.querySelectorAll('.chapter-dot').forEach((dot) => {
-    dot.classList.toggle('is-active', Number(dot.dataset.chDot) === chapterIdx);
+function onChapterChange(beatIdx) {
+  const safeBeat = Math.max(0, Math.min(3, Number(beatIdx) || 0));
+  state.activeChapter = safeBeat;
+
+  document.querySelectorAll('.story-beat').forEach((el) => {
+    el.classList.toggle('is-active', Number(el.dataset.beat) === safeBeat);
   });
-  heroScene?.setChapter(chapterIdx);
+
+  document.querySelectorAll('.beat-tick').forEach((tick) => {
+    const isAct = Number(tick.dataset.beatTarget) === safeBeat;
+    tick.classList.toggle('is-active', isAct);
+    tick.setAttribute('aria-selected', String(isAct));
+  });
+
+  const hudCount = document.getElementById('beat-hud-count');
+  if (hudCount) {
+    hudCount.textContent = `${String(safeBeat + 1).padStart(2, '0')} / 04`;
+  }
+
+  if (safeBeat !== 1) {
+    heroScene?.setActiveSubject?.(-1);
+  }
+  heroScene?.setChapter?.(safeBeat);
 }
 
-// ===== HOME VIEW (4-Chapter Cinematic Storytelling) =====
+// ===== HOME VIEW (Pinned 4-Beat 3D Product Storytelling) =====
 function renderHomeStats() {
   const tinSummary = getSubjectSummary('tin-hoc', customQuestions);
-  const tasks = getTasks();
-  const todayDate = getTodayDate();
-  const todayTasks = getTasksForDate(tasks, todayDate);
-  const todayDone = todayTasks.filter((t) => isTaskCompletedOnDate(t, todayDate)).length;
-
-  const setText = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = String(val);
-  };
-
-  setText('hero-total-subjects', SUBJECTS.length);
-  setText('hero-total-questions', allQuestions.length);
-  setText('hero-tin-count', tinSummary.totalCount);
-  setText('stat-home-subjects', SUBJECTS.length);
-  setText('stat-home-questions', allQuestions.length);
-  setText('stat-home-tasks', `${todayDone}/${todayTasks.length}`);
-  setText('btn-closing-tin-label', `Vào Tin học (${tinSummary.totalCount} câu)`);
+  const telemetry = document.getElementById('hero-telemetry');
+  if (telemetry) {
+    telemetry.textContent = `${String(SUBJECTS.length).padStart(2, '0')} MÔN · ${allQuestions.length} CÂU · LỊCH TUẦN`;
+  }
+  const closingTinLabel = document.getElementById('btn-closing-tin-label');
+  if (closingTinLabel) {
+    closingTinLabel.textContent = `Tin học · ${tinSummary.totalCount} câu thật`;
+  }
 }
 
 function renderHomeSubjectShowcase() {
@@ -411,42 +447,42 @@ function renderHomeSubjectShowcase() {
     return `
       <button
         type="button"
-        class="showcase-card subject-showcase-card"
-        style="--card-accent:${subject.accent}"
+        class="subject-index-row"
+        role="listitem"
+        style="--row-accent:${subject.accent}"
         data-open-subject="${subject.id}"
+        data-subject-index="${idx}"
         data-accent="${subject.accent}"
-        data-shape-index="${subject.shapeIndex}"
       >
-        <div class="showcase-card-top">
-          <span class="showcase-num">${num}</span>
-          <span class="showcase-badge ${subject.hasFullBank ? 'is-full' : ''}">
-            ${subject.hasFullBank ? 'Ngân hàng đầy đủ' : 'Bộ đề khởi đầu'}
-          </span>
-        </div>
-
-        <div>
-          <h3 class="showcase-name">${escapeHtml(subject.name)}</h3>
-          <p class="showcase-tagline">${escapeHtml(subject.tagline)}</p>
-        </div>
-
-        <div class="showcase-foot">
-          <span>${sum.lessonCount} bài · ${sum.totalCount} câu</span>
-          <span class="showcase-enter">Mở môn →</span>
-        </div>
+        <span class="idx-num">${num}</span>
+        <span class="idx-dot" aria-hidden="true"></span>
+        <span class="idx-name">
+          ${escapeHtml(subject.name)}
+          ${subject.hasFullBank ? '<span class="idx-full-tag">Đầy đủ</span>' : ''}
+        </span>
+        <span class="idx-count">${sum.totalCount} câu</span>
+        <span class="idx-arrow" aria-hidden="true">→</span>
       </button>
     `;
   }).join('');
 
-  container.querySelectorAll('.showcase-card').forEach((card) => {
-    const accent = card.dataset.accent;
-    const shapeIndex = Number(card.dataset.shapeIndex) || 0;
-    const activateAccent = () => heroScene?.setAccent(accent, shapeIndex);
-    card.addEventListener('mouseenter', activateAccent);
-    card.addEventListener('focus', activateAccent);
-    card.addEventListener('click', () => {
-      switchView('subject', { subjectId: card.dataset.openSubject });
+  container.querySelectorAll('.subject-index-row').forEach((row) => {
+    const idx = Number(row.dataset.subjectIndex);
+    const accent = row.dataset.accent;
+    const activate = () => heroScene?.setActiveSubject?.(idx, accent);
+    const deactivate = () => heroScene?.setActiveSubject?.(-1);
+
+    row.addEventListener('mouseenter', activate);
+    row.addEventListener('focus', activate);
+    row.addEventListener('mouseleave', deactivate);
+    row.addEventListener('blur', deactivate);
+    row.addEventListener('click', () => {
+      heroScene?.setActiveSubject?.(-1);
+      navigateToView('subject', { subjectId: row.dataset.openSubject });
     });
   });
+
+  container.addEventListener('mouseleave', () => heroScene?.setActiveSubject?.(-1));
 }
 
 function renderHomeTodayCard() {
@@ -2317,7 +2353,17 @@ function bindEvents() {
         if (!ok) return;
         stopTimer();
       }
-      switchView(btn.dataset.nav);
+      navigateToView(btn.dataset.nav);
+    });
+  });
+
+  // Beat HUD navigation ticks
+  document.querySelectorAll('.beat-tick').forEach((tick) => {
+    tick.addEventListener('click', () => {
+      const targetBeat = Number(tick.dataset.beatTarget);
+      if (Number.isFinite(targetBeat)) {
+        scrollToBeat(targetBeat);
+      }
     });
   });
 
@@ -2369,17 +2415,21 @@ function bindEvents() {
   });
 
   // Home CTAs
-  document.getElementById('btn-hero-subjects')?.addEventListener('click', () => switchView('subjects'));
+  document.getElementById('btn-hero-subjects')?.addEventListener('click', () => navigateToView('subjects'));
   document.getElementById('btn-hero-today')?.addEventListener('click', () => {
-    scrollToSelector('#home-planner-chapter');
+    if (window.innerWidth >= 900 && !isReducedMotion()) {
+      scrollToBeat(2);
+    } else {
+      scrollToSelector('#home-planner-chapter');
+    }
   });
-  document.getElementById('btn-chapter-all-subjects')?.addEventListener('click', () => switchView('subjects'));
-  document.getElementById('btn-chapter-open-planner')?.addEventListener('click', () => switchView('planner'));
+  document.getElementById('btn-chapter-all-subjects')?.addEventListener('click', () => navigateToView('subjects'));
+  document.getElementById('btn-chapter-open-planner')?.addEventListener('click', () => navigateToView('planner'));
   document.getElementById('btn-closing-tin')?.addEventListener('click', () =>
-    switchView('subject', { subjectId: 'tin-hoc' })
+    navigateToView('subject', { subjectId: 'tin-hoc' })
   );
-  document.getElementById('btn-closing-subjects')?.addEventListener('click', () => switchView('subjects'));
-  document.getElementById('btn-closing-planner')?.addEventListener('click', () => switchView('planner'));
+  document.getElementById('btn-closing-subjects')?.addEventListener('click', () => navigateToView('subjects'));
+  document.getElementById('btn-closing-planner')?.addEventListener('click', () => navigateToView('planner'));
 
   // Add Question Dialog wiring
   const aqDialog = document.getElementById('add-question-dialog');
@@ -2668,12 +2718,7 @@ function init() {
   bindEvents();
 
   heroScene = initHeroScene(document.getElementById('hero-canvas'));
-  initSmoothScroll(({ scroll }) => {
-    if (!heroScene || state.view !== 'home') return;
-    const homeEl = document.getElementById('view-home');
-    const maxScroll = Math.max(1, (homeEl?.scrollHeight || document.body.scrollHeight) - window.innerHeight);
-    heroScene.setScroll(Math.max(0, Math.min(1, scroll / maxScroll)));
-  });
+  initSmoothScroll();
 
   const initial = parseHash();
   if (initial.view === 'quiz' || initial.view === 'results' || initial.view === 'home') {
