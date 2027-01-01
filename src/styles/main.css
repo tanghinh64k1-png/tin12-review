@@ -2127,8 +2127,16 @@ code {
 }
 
 /* ==========================================================================
-   WEEKLY PLANNER VIEW — Horological Dark Carbon & Brushed Silver Studio
+   WEEKLY PLANNER VIEW — Horological Tonal Dark Studio & Subject Accents
    ========================================================================== */
+#view-planner {
+  --pl-s0: #06070a;
+  --pl-s1: #0e1015;
+  --pl-s2: #151822;
+  --pl-s3: #1d2130;
+  --pl-catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
 .planner-form-head {
   display: flex;
   align-items: center;
@@ -2148,12 +2156,11 @@ code {
 /* Split Studio Header */
 .planner-split-header {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.9fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.95fr);
   gap: 28px;
   align-items: center;
-  padding-bottom: 24px;
-  margin-bottom: 22px;
-  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+  margin-bottom: 20px;
 }
 
 .planner-header-left {
@@ -2180,13 +2187,13 @@ code {
   height: 6px;
   border-radius: 99px;
   background: linear-gradient(180deg, #ffffff 0%, #8e95a6 100%);
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
 }
 
 .planner-display-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.2rem, 4.4vw, 3.25rem);
+  font-size: clamp(2.25rem, 4.5vw, 3.35rem);
   font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.04;
@@ -2252,15 +2259,14 @@ code {
   font-size: 0.82rem;
   font-weight: 500;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  background: var(--pl-s2, #151822);
+  border: none;
+  box-shadow: var(--pl-catchlight, inset 0 1px 0 rgba(255, 255, 255, 0.055));
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
 }
 
 .planner-btn-hairline:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: var(--border-strong);
+  background: var(--pl-s3, #1d2130);
 }
 
 .planner-btn-hairline:focus-visible {
@@ -2273,8 +2279,9 @@ code {
   align-items: center;
   padding: 3px;
   border-radius: var(--radius-pill);
-  background: var(--surface-inset);
-  border: 1px solid var(--border);
+  background: var(--pl-s1);
+  border: none;
+  box-shadow: var(--pl-catchlight);
 }
 
 .planner-view-tab {
@@ -2286,8 +2293,8 @@ code {
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
-  border: 1px solid transparent;
-  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  border: none;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .planner-view-tab:hover {
@@ -2296,9 +2303,8 @@ code {
 
 .planner-view-tab.is-active {
   color: var(--text);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.06) 100%);
-  border-color: var(--border-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: var(--pl-s3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.32);
 }
 
 .planner-view-tab:focus-visible {
@@ -2306,23 +2312,37 @@ code {
   outline-offset: 2px;
 }
 
-/* Right Compact 3D Mechanical Dial Stage */
+/* Seamless Floating 3D Mechanical Dial Stage (NO box, NO border) */
 .planner-dial-stage {
+  --dial-accent: #d8dce6;
   position: relative;
-  height: 230px;
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(ellipse 72% 58% at 50% 22%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 48%, transparent 78%),
-    linear-gradient(180deg, #101218 0%, #07080c 100%);
-  border: 1px solid var(--border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -24px 40px rgba(0, 0, 0, 0.5),
-    0 18px 40px rgba(0, 0, 0, 0.42);
-  overflow: hidden;
+  height: 248px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.planner-dial-stage::before {
+  content: '';
+  position: absolute;
+  inset: -14% -8% -4% -8%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 58% 48% at 50% 48%,
+    color-mix(in srgb, var(--dial-accent) 22%, transparent) 0%,
+    color-mix(in srgb, var(--dial-accent) 8%, transparent) 38%,
+    transparent 74%
+  );
+  filter: blur(18px);
+  pointer-events: none;
+  transition: background 0.45s ease, opacity 0.35s ease;
+  z-index: 0;
 }
 
 #planner-dial-canvas {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -2331,27 +2351,40 @@ code {
 
 .planner-dial-readout {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 12px;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  z-index: 2;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: center;
   gap: 10px;
   pointer-events: none;
 }
 
 .planner-dial-readout-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background: rgba(8, 9, 13, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--pl-s1) 78%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(12px);
+}
+
+.planner-dial-readout-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--dial-accent, #d8dce6);
+  box-shadow: 0 0 10px var(--dial-accent, rgba(255, 255, 255, 0.5));
+  transition: background 0.3s ease, box-shadow 0.3s ease;
 }
 
 .planner-dial-readout-hint {
@@ -2362,59 +2395,62 @@ code {
   white-space: nowrap;
 }
 
-/* 7-Day Horizontal Metallic Filmstrip */
+/* 7-Day Horizontal Tonal Filmstrip */
 .planner-filmstrip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0.008) 100%);
-  margin-bottom: 28px;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--pl-s1);
+  box-shadow: var(--pl-catchlight);
+  margin-bottom: 22px;
 }
 
 .filmstrip-day {
+  --day-ring-color: #d8dce6;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 14px 8px 13px;
+  gap: 7px;
+  padding: 12px 8px 11px;
+  border-radius: 12px;
   background: transparent;
   border: none;
-  border-right: 1px solid var(--border-subtle);
   color: var(--text-muted);
   text-align: center;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-
-.filmstrip-day:last-child {
-  border-right: none;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
 }
 
 .filmstrip-day::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  left: 18%;
+  right: 18%;
   height: 2px;
+  border-radius: 99px;
   background: transparent;
-  transition: background 0.18s ease;
+  transition: background 0.2s ease;
 }
 
 .filmstrip-day.is-today::before {
-  background: linear-gradient(90deg, transparent 0%, #f5f5f7 20%, #f5f5f7 80%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, #f5f5f7 25%, #f5f5f7 75%, transparent 100%);
 }
 
 .filmstrip-day:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: color-mix(in srgb, var(--pl-s2) 85%, transparent);
   color: var(--text);
 }
 
 .filmstrip-day.is-selected {
   color: var(--text);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+  background: var(--pl-s2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -2px 0 color-mix(in srgb, var(--day-ring-color) 75%, transparent),
+    0 10px 22px rgba(0, 0, 0, 0.28);
 }
 
 .filmstrip-day:focus-visible {
@@ -2440,7 +2476,7 @@ code {
 
 .filmstrip-day-date {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -2451,75 +2487,106 @@ code {
 
 .filmstrip-ring-wrap {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
 .filmstrip-ring {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   transform: rotate(-90deg);
 }
 
 .filmstrip-ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.1);
-  stroke-width: 2.25;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 2.5;
 }
 
 .filmstrip-ring-fill {
   fill: none;
-  stroke: #e5e7eb;
-  stroke-width: 2.4;
+  stroke: var(--day-ring-color, #e5e7eb);
+  stroke-width: 2.8;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.32s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.2s ease;
+  transition: stroke-dashoffset 0.34s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.24s ease;
+}
+
+.filmstrip-ring-fill.has-progress {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--day-ring-color) 55%, transparent));
 }
 
 .filmstrip-ring-fill.is-complete {
   stroke: var(--correct);
+  filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.55));
 }
 
-.filmstrip-count {
+.filmstrip-ring-count {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.62rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
+  color: var(--text-muted);
+  pointer-events: none;
 }
 
-.filmstrip-day.is-selected .filmstrip-count,
-.filmstrip-day.is-complete .filmstrip-count {
+.filmstrip-day.is-selected .filmstrip-ring-count {
   color: var(--text);
 }
 
-.filmstrip-day.is-complete .filmstrip-count {
+.filmstrip-day.is-complete .filmstrip-ring-count {
   color: var(--correct-text);
+}
+
+.filmstrip-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 7px;
+}
+
+.filmstrip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--dot-color, #d8dce6);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--dot-color, #d8dce6) 55%, transparent);
 }
 
 .filmstrip-today-tag {
   font-family: var(--font-mono);
-  font-size: 0.58rem;
+  font-size: 0.56rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
   position: absolute;
-  top: 5px;
-  right: 7px;
+  top: 6px;
+  right: 8px;
 }
 
-/* Mode 1 — Asymmetric 65% / 35% Studio Workspace */
+/* Mode 1 — Asymmetric 65% / 35% Tonal Studio Workspace */
 .planner-workspace-split {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr);
-  gap: 36px;
+  gap: 20px;
   align-items: start;
 }
 
 /* Focused Day Stage (Left 65%) */
 .planner-focus-stage {
   min-width: 0;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  background: var(--pl-s1);
+  box-shadow: var(--pl-catchlight);
 }
 
 .planner-focus-head {
@@ -2541,7 +2608,7 @@ code {
 .planner-focus-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.55rem, 2.8vw, 2.05rem);
+  font-size: clamp(1.55rem, 2.8vw, 2.02rem);
   font-weight: 600;
   letter-spacing: -0.028em;
   line-height: 1.1;
@@ -2555,26 +2622,24 @@ code {
   padding: 3px 9px;
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  border: 1px solid var(--border-strong);
+  border: none;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--pl-s3);
 }
 
 .planner-day-badge.is-today {
   color: var(--cta-ink);
   background: var(--cta-bg);
-  border-color: rgba(255, 255, 255, 0.8);
   font-weight: 600;
 }
 
 .planner-day-badge.is-tomorrow {
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.05);
-  border-color: var(--border);
+  background: var(--pl-s2);
 }
 
 .planner-focus-stat {
@@ -2584,31 +2649,32 @@ code {
   color: var(--text-muted);
 }
 
-/* Inline 1-Row Quick-Add Bar */
+/* Inline Command Quick-Add Bar (Tonal --pl-s2 -> --pl-s3 focus elevation) */
 .planner-quick-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 136px auto auto;
   gap: 8px;
   align-items: center;
-  padding: 8px;
+  padding: 7px;
   margin-bottom: 18px;
-  border-radius: var(--radius-md);
-  background: var(--surface-inset);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: border-color 0.16s ease;
+  border-radius: 14px;
+  background: var(--pl-s2);
+  border: none;
+  box-shadow: var(--pl-catchlight), 0 6px 18px rgba(0, 0, 0, 0.22);
+  transition: background 0.16s ease, box-shadow 0.18s ease;
 }
 
 .planner-quick-bar:focus-within {
-  border-color: var(--border-strong);
+  background: var(--pl-s3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 26px rgba(0, 0, 0, 0.34);
 }
 
 .planner-quick-input,
 .planner-quick-select {
   min-height: 36px;
-  padding: 0 11px;
-  border-radius: var(--radius-xs);
-  border: 1px solid transparent;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: none;
   background: transparent;
   color: var(--text);
   font-family: var(--font-body);
@@ -2622,8 +2688,7 @@ code {
 
 .planner-quick-select {
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.04);
-  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
   font-size: 0.8rem;
 }
 
@@ -2639,29 +2704,28 @@ code {
 }
 
 .planner-quick-recur {
-  min-height: 36px;
+  min-height: 34px;
   padding: 0 11px;
-  border-radius: var(--radius-xs);
+  border-radius: 10px;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   letter-spacing: 0.02em;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  border: none;
   white-space: nowrap;
-  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .planner-quick-recur:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .planner-quick-recur[aria-pressed='true'] {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.48);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .planner-quick-recur:focus-visible {
@@ -2671,20 +2735,22 @@ code {
 
 .planner-quick-submit {
   min-height: 36px;
-  padding: 0 15px;
-  border-radius: var(--radius-xs);
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--cta-ink);
   background: var(--cta-bg);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  border: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(0, 0, 0, 0.3);
   white-space: nowrap;
+  transition: background 0.15s ease, transform 0.14s ease;
 }
 
 .planner-quick-submit:hover {
   background: var(--cta-bg-hover);
+  transform: translateY(-1px);
 }
 
 .planner-quick-submit:focus-visible {
@@ -2692,26 +2758,51 @@ code {
   outline-offset: 2px;
 }
 
-/* Hairline-Divided Task Rows (NO heavy boxes) */
+/* Tonal Task Rows with 3px Colored Subject Left Indicator */
 .planner-task-list {
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .planner-task-row {
+  --task-accent: #e4e7ee;
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 14px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-  transition: background 0.15s ease, opacity 0.2s ease;
+  gap: 13px;
+  padding: 13px 14px 13px 16px;
+  border-radius: 12px;
+  background: var(--pl-s2);
+  box-shadow: var(--pl-catchlight);
+  overflow: hidden;
+  transition: background 0.16s ease, opacity 0.2s ease, transform 0.14s ease;
+}
+
+.planner-task-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 99px 99px 0;
+  background: var(--task-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--task-accent) 45%, transparent);
+  transition: opacity 0.18s ease;
 }
 
 .planner-task-row:hover {
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--pl-s3);
 }
 
 .planner-task-row.is-done {
-  opacity: 0.62;
+  opacity: 0.58;
+}
+
+.planner-task-row.is-done::before {
+  background: var(--correct);
+  box-shadow: none;
 }
 
 .planner-check {
@@ -2720,9 +2811,8 @@ code {
   height: 21px;
   margin-top: 2px;
   border-radius: 6px;
-  border: 1.5px solid rgba(255, 255, 255, 0.32);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.03);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2731,8 +2821,8 @@ code {
 }
 
 .planner-check:hover {
-  border-color: rgba(255, 255, 255, 0.72);
-  transform: scale(1.04);
+  border-color: var(--task-accent, rgba(255, 255, 255, 0.72));
+  transform: scale(1.05);
 }
 
 .planner-check:focus-visible {
@@ -2740,7 +2830,8 @@ code {
   outline-offset: 2px;
 }
 
-.planner-task-row.is-done .planner-check {
+.planner-task-row.is-done .planner-check,
+.agenda-task-inline.is-done .planner-check {
   background: var(--correct);
   border-color: var(--correct);
   box-shadow: 0 0 10px rgba(34, 197, 94, 0.35);
@@ -2778,23 +2869,29 @@ code {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
   margin-top: 7px;
 }
 
-.planner-subject-tag {
+.planner-subject-pill {
+  --c: #e4e7ee;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.74rem;
-  color: var(--text-muted);
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  white-space: nowrap;
 }
 
 .planner-subject-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 99px;
-  background: var(--chip-color, var(--text-muted));
+  background: var(--c, var(--chip-color, var(--text-muted)));
   flex-shrink: 0;
 }
 
@@ -2805,29 +2902,30 @@ code {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   letter-spacing: 0.03em;
-  color: #e5e7eb;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e4e7ee;
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .planner-delete-btn {
   flex-shrink: 0;
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-xs);
-  border: 1px solid transparent;
+  border-radius: 8px;
+  border: none;
   background: transparent;
   color: var(--text-dim);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.65;
-  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  opacity: 0.58;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .planner-task-row:hover .planner-delete-btn,
+.planner-habit-row:hover .planner-delete-btn,
+.agenda-task-inline:hover .planner-delete-btn,
 .planner-delete-btn:focus-visible {
   opacity: 1;
 }
@@ -2835,7 +2933,6 @@ code {
 .planner-delete-btn:hover {
   color: var(--wrong-text);
   background: var(--wrong-bg);
-  border-color: var(--wrong-border);
 }
 
 .planner-delete-btn:focus-visible {
@@ -2843,14 +2940,15 @@ code {
   outline-offset: 1px;
 }
 
-/* Minimal Empty State + 1-Click Quick-Suggestion Chips */
+/* Minimal Empty State + 1-Click Tinted Suggestion Chips */
 .planner-empty-stage {
-  padding: 36px 12px 28px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 30px 18px 24px;
+  border-radius: 14px;
+  background: var(--pl-s2);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
 }
 
 .planner-empty-title {
@@ -2873,23 +2971,24 @@ code {
 }
 
 .planner-suggest-chip {
+  --c: #d8dce6;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-height: 34px;
   padding: 0 13px;
   border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: 0.8rem;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border);
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  font-weight: 500;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  border: none;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .planner-suggest-chip:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--c) 22%, transparent);
   transform: translateY(-1px);
 }
 
@@ -2902,16 +3001,14 @@ code {
   width: 6px;
   height: 6px;
   border-radius: 99px;
-  background: var(--chip-color, #d4d8e0);
+  background: var(--c);
 }
 
-/* Right 35% Rail (Tomorrow Preview + Recurring Habits) */
+/* Right 35% Rail — Separate Borderless Tonal Surface Cards */
 .planner-rail {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding-left: 28px;
-  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  gap: 16px;
   min-width: 0;
 }
 
@@ -2919,6 +3016,10 @@ code {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: var(--pl-s1);
+  box-shadow: var(--pl-catchlight);
 }
 
 .planner-rail-head {
@@ -2926,14 +3027,12 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .planner-rail-label {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   font-weight: 500;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2944,16 +3043,16 @@ code {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
-  background: transparent;
+  background: var(--pl-s2);
   border: none;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
   transition: color 0.15s ease, background 0.15s ease;
 }
 
 .planner-rail-jump:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--pl-s3);
 }
 
 .planner-rail-jump:focus-visible {
@@ -2964,30 +3063,49 @@ code {
 .planner-tomorrow-list {
   display: flex;
   flex-direction: column;
+  gap: 6px;
 }
 
 .planner-tomorrow-row {
+  --task-accent: #e4e7ee;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 10px 4px;
+  padding: 10px 11px 10px 13px;
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: transparent;
+  border-radius: 10px;
+  background: var(--pl-s2);
   text-align: left;
   color: var(--text);
+  overflow: hidden;
   transition: background 0.15s ease;
 }
 
+.planner-tomorrow-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 99px 99px 0;
+  background: var(--task-accent);
+}
+
 .planner-tomorrow-row:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--pl-s3);
 }
 
 .planner-tomorrow-row:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: -2px;
+}
+
+.planner-tomorrow-row.is-done {
+  opacity: 0.56;
 }
 
 .planner-tomorrow-row.is-done .planner-tomorrow-title {
@@ -2998,7 +3116,7 @@ code {
 .planner-tomorrow-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -3010,17 +3128,12 @@ code {
   text-overflow: ellipsis;
 }
 
-.planner-tomorrow-subj {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: var(--text-dim);
-  flex-shrink: 0;
-}
-
 .planner-rail-empty {
   margin: 0;
-  padding: 10px 2px;
-  font-size: 0.82rem;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--pl-s2);
+  font-size: 0.81rem;
   color: var(--text-dim);
   line-height: 1.5;
 }
@@ -3029,14 +3142,31 @@ code {
 .planner-habits-list {
   display: flex;
   flex-direction: column;
+  gap: 8px;
 }
 
 .planner-habit-row {
+  --task-accent: #e4e7ee;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px 2px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 10px;
+  padding: 12px 12px 12px 15px;
+  border-radius: 12px;
+  background: var(--pl-s2);
+  box-shadow: var(--pl-catchlight);
+  overflow: hidden;
+}
+
+.planner-habit-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 99px 99px 0;
+  background: var(--task-accent);
 }
 
 .planner-habit-top {
@@ -3068,26 +3198,26 @@ code {
 .habit-dow-btn {
   min-height: 26px;
   padding: 0 2px;
-  border-radius: 5px;
+  border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 0.62rem;
   font-weight: 500;
   color: var(--text-dim);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  background: rgba(255, 255, 255, 0.04);
+  border: none;
+  transition: color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 
 .habit-dow-btn:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .habit-dow-btn.is-active {
-  color: var(--cta-ink);
-  background: var(--cta-bg);
-  border-color: rgba(255, 255, 255, 0.78);
+  color: #050507;
+  background: var(--task-accent, var(--cta-bg));
   font-weight: 600;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--task-accent, #ffffff) 32%, transparent);
 }
 
 .habit-dow-btn:focus-visible {
@@ -3095,27 +3225,36 @@ code {
   outline-offset: 1px;
 }
 
-/* Mode 2 — Hairline-Divided 7-Day Agenda (Linear / Apple Calendar style) */
+/* Mode 2 — Borderless Tonal 7-Day Agenda */
 .planner-agenda {
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .agenda-day-row {
+  --day-accent: #e4e7ee;
+  position: relative;
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr) auto;
   gap: 20px;
   align-items: start;
-  padding: 18px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-  transition: background 0.15s ease;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--pl-s1);
+  box-shadow: var(--pl-catchlight);
+  transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .agenda-day-row.is-today {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0%, transparent 55%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--day-accent) 9%, var(--pl-s1)) 0%, var(--pl-s1) 48%);
 }
 
 .agenda-day-row.is-selected {
-  box-shadow: inset 2px 0 0 #f5f5f7;
+  background: var(--pl-s2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 3px 0 0 var(--day-accent);
 }
 
 .agenda-day-meta {
@@ -3136,7 +3275,7 @@ code {
 .agenda-day-meta:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 4px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .agenda-day-name-row {
@@ -3168,20 +3307,39 @@ code {
 }
 
 .agenda-task-inline {
+  --task-accent: #e4e7ee;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 5px 6px;
-  border-radius: var(--radius-xs);
+  padding: 8px 10px 8px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
   transition: background 0.14s ease, opacity 0.18s ease;
 }
 
+.agenda-task-inline::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 99px 99px 0;
+  background: var(--task-accent);
+}
+
 .agenda-task-inline:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--pl-s3);
 }
 
 .agenda-task-inline.is-done {
-  opacity: 0.58;
+  opacity: 0.56;
+}
+
+.agenda-task-inline.is-done::before {
+  background: var(--correct);
 }
 
 .agenda-task-inline.is-done .agenda-task-text {
@@ -3206,22 +3364,21 @@ code {
 .agenda-add-btn {
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  border: none;
+  background: var(--pl-s2);
   color: var(--text-muted);
   font-size: 1.05rem;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .agenda-add-btn:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.1);
-  border-color: var(--border-strong);
+  background: var(--pl-s3);
 }
 
 .agenda-add-btn:focus-visible {
@@ -3232,6 +3389,9 @@ code {
 /* Planner Task Dialog */
 .planner-dialog {
   max-width: 560px;
+  background: #101218;
+  border: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 32px 80px rgba(0, 0, 0, 0.72);
 }
 
 .planner-dialog-mode-row {
@@ -4536,11 +4696,7 @@ kbd {
 @media (max-width: 1040px) {
   .planner-workspace-split {
     grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr);
-    gap: 24px;
-  }
-
-  .planner-rail {
-    padding-left: 20px;
+    gap: 16px;
   }
 
   .hub-grid {
@@ -4582,14 +4738,7 @@ kbd {
 
   .planner-workspace-split {
     grid-template-columns: 1fr;
-    gap: 28px;
-  }
-
-  .planner-rail {
-    padding-left: 0;
-    padding-top: 22px;
-    border-left: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    gap: 18px;
   }
 
   .subjects-overview-strip {
@@ -4705,12 +4854,15 @@ kbd {
 
   .planner-quick-input {
     grid-column: 1 / -1;
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+    background: rgba(255, 255, 255, 0.04);
   }
 
   .planner-quick-submit {
     grid-column: 1 / -1;
+  }
+
+  .planner-focus-stage {
+    padding: 18px 16px;
   }
 
   .agenda-day-row {

@@ -28,9 +28,29 @@ const DIAL_TILT_X = 0.58;
 
 const COLOR_TITANIUM = new THREE.Color(0xc4c9d4);
 const COLOR_SILVER_GLOW = new THREE.Color(0xe6edf8);
+const COLOR_BRUSHED_SILVER = new THREE.Color(0xd8dce6);
+const COLOR_RIM_BASE = new THREE.Color(0xc8dcfa);
 const COLOR_EMERALD = new THREE.Color(0x22c55e);
 const COLOR_HOVER_SILVER = new THREE.Color(0xd8dfe9);
 const COLOR_OBSIDIAN_RIM = new THREE.Color(0x1b2029);
+const COLOR_WHITE = new THREE.Color(0xffffff);
+const _tempRimTarget = new THREE.Color();
+const _tempLipTarget = new THREE.Color();
+const _tempBaseEmissive = new THREE.Color();
+
+function parseAccentColor(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    try {
+      return new THREE.Color(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  return new THREE.Color(value);
+}
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -452,6 +472,7 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
   const noopApi = {
     setSelectedDay() {},
     setWeekProgress() {},
+    setWeekDayColors() {},
     pause() {},
     resume() {},
     destroy() {},
@@ -689,6 +710,12 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
   const outerTickGeo = regGeo(new THREE.BoxGeometry(0.036, 0.056, 0.105));
   const labelPlateGeo = regGeo(new THREE.PlaneGeometry(0.5, 0.215));
 
+  // Subtle translucent under-glow arc nestled beneath each floating segment
+  const underglowGeo = regGeo(
+    new THREE.RingGeometry(SEG_INNER_R + 0.06, SEG_OUTER_R + 0.09, 28, 1, -HALF_SEG_SPAN + 0.02, SEG_SPAN - 0.04)
+  );
+  underglowGeo.rotateX(-Math.PI / 2);
+
   // ---------------------------------------------------------------------------
   // Build 7 Machined Day Segments (0 = T2 .. 6 = CN)
   // ---------------------------------------------------------------------------
@@ -799,6 +826,21 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
     labelMesh.userData.dayIndex = i;
     segGroup.add(labelMesh);
 
+    // 7. Subtle subject-tinted under-glow wash beneath each floating wedge
+    const underglowMat = regMat(
+      new THREE.MeshBasicMaterial({
+        color: COLOR_BRUSHED_SILVER.clone(),
+        transparent: true,
+        opacity: 0.05,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const underglowMesh = new THREE.Mesh(underglowGeo, underglowMat);
+    underglowMesh.rotation.y = FRONT_ANGLE;
+    underglowMesh.position.y = -0.042;
+    segGroup.add(underglowMesh);
+
     segments.push({
       index: i,
       group: segGroup,
@@ -806,9 +848,11 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
       rimMat,
       tickMat,
       labelMat,
+      underglowMat,
       progGeo,
       progMat,
       progMesh,
+      accentColor: null,
       targetRatio: 0,
       displayedRatio: 0,
       lastBuiltRatio: -1,
@@ -1045,38 +1089,81 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
       }
 
       const isComplete = seg.displayedRatio >= 0.996;
-      const glowTargetColor = isComplete ? COLOR_EMERALD : COLOR_SILVER_GLOW;
+      const dayTint = isComplete
+        ? COLOR_EMERALD
+        : seg.accentColor || COLOR_BRUSHED_SILVER;
+      const hasColorTint = isComplete || seg.accentColor !== null;
 
-      // Progress bar tint & glow
-      seg.progMat.color.lerp(isComplete ? COLOR_EMERALD : COLOR_SILVER_GLOW, glowBlend);
-      seg.progMat.emissive.lerp(glowTargetColor, glowBlend);
+      // Progress bar tint & glow (emerald at 100%, subject accent when colored, brushed silver otherwise)
+      seg.progMat.color.lerp(dayTint, glowBlend);
+      seg.progMat.emissive.lerp(dayTint, glowBlend);
       seg.progMat.emissiveIntensity =
-        (isComplete ? 0.85 : 0.68) + seg.activeMix * 0.34 + seg.hoverMix * 0.16;
+        (isComplete ? 0.9 : hasColorTint ? 0.78 : 0.68) +
+        seg.activeMix * 0.34 +
+        seg.hoverMix * 0.16;
 
-      // Base titanium brightness on hover/select
-      seg.baseMat.emissive.lerp(isHovered && !isSelected ? COLOR_HOVER_SILVER : COLOR_OBSIDIAN_RIM, glowBlend);
-      seg.baseMat.emissiveIntensity = seg.activeMix * 0.16 + seg.hoverMix * (isSelected ? 0.08 : 0.22);
+      // Base titanium brightness + whisper of subject reflection on active/hover
+      if (isSelected && hasColorTint) {
+        _tempBaseEmissive.copy(dayTint).multiplyScalar(0.32);
+      } else if (isHovered && !isSelected) {
+        _tempBaseEmissive.copy(hasColorTint ? dayTint : COLOR_HOVER_SILVER).multiplyScalar(hasColorTint ? 0.38 : 1.0);
+      } else {
+        _tempBaseEmissive.copy(COLOR_OBSIDIAN_RIM);
+      }
+      seg.baseMat.emissive.lerp(_tempBaseEmissive, glowBlend);
+      seg.baseMat.emissiveIntensity =
+        seg.activeMix * (hasColorTint ? 0.42 : 0.16) +
+        seg.hoverMix * (isSelected ? 0.1 : hasColorTint ? 0.34 : 0.22);
 
-      // Metallic rim & outer silver tick illumination
-      const rimTargetColor = isComplete && seg.activeMix > 0.2 ? COLOR_EMERALD : COLOR_SILVER_GLOW;
-      seg.rimMat.emissive.lerp(rimTargetColor, glowBlend);
+      // Luminous outer metallic rim & tick mark tinted smoothly to day accent
+      seg.rimMat.emissive.lerp(dayTint, glowBlend);
       seg.rimMat.emissiveIntensity =
-        0.04 + seg.activeMix * (0.72 + breathe) + seg.hoverMix * 0.34;
+        (hasColorTint ? 0.22 : 0.04) +
+        seg.activeMix * (0.76 + breathe) +
+        seg.hoverMix * 0.36;
 
-      seg.tickMat.emissive.lerp(rimTargetColor, glowBlend);
+      seg.tickMat.emissive.lerp(dayTint, glowBlend);
       seg.tickMat.emissiveIntensity =
-        0.04 + seg.activeMix * 0.62 + seg.hoverMix * 0.28;
+        (hasColorTint ? 0.18 : 0.04) +
+        seg.activeMix * 0.66 +
+        seg.hoverMix * 0.3;
+
+      // Subtle under-glow beneath floating wedge
+      seg.underglowMat.color.lerp(dayTint, glowBlend);
+      seg.underglowMat.opacity =
+        (hasColorTint ? 0.12 : 0.03) +
+        seg.activeMix * (hasColorTint ? 0.28 + breathe * 0.5 : 0.14) +
+        seg.hoverMix * 0.12;
 
       // Day label legibility boost when brought forward or hovered
       seg.labelMat.opacity = 0.58 + seg.activeMix * 0.42 + seg.hoverMix * 0.2;
     }
 
-    // Match stationary pointer tip jewel to the selected day's completion status
-    const activeComplete = segments[selectedDay].targetRatio >= 0.996;
-    const tipColor = activeComplete ? COLOR_EMERALD : COLOR_SILVER_GLOW;
-    pointerTipMat.color.lerp(activeComplete ? COLOR_EMERALD : COLOR_SILVER_GLOW, glowBlend);
-    pointerTipMat.emissive.lerp(tipColor, glowBlend);
-    pointerTipMat.emissiveIntensity = 0.78 + breathe;
+    // Smoothly lerp grazing rim light, subtle front lip gel & hub status jewel
+    // toward the currently selected day's accent color (or emerald at 100%)
+    const activeSeg = segments[selectedDay];
+    const activeComplete = activeSeg.targetRatio >= 0.996;
+    const activeHasTint = activeComplete || activeSeg.accentColor !== null;
+    const jewelTarget = activeComplete
+      ? COLOR_EMERALD
+      : activeSeg.accentColor || COLOR_BRUSHED_SILVER;
+
+    _tempRimTarget.copy(
+      activeComplete
+        ? COLOR_EMERALD
+        : activeSeg.accentColor || COLOR_RIM_BASE
+    );
+    rimLight.color.lerp(_tempRimTarget, glowBlend);
+    const targetRimIntensity = activeHasTint ? 1.24 + breathe * 0.6 : 0.95;
+    rimLight.intensity += (targetRimIntensity - rimLight.intensity) * glowBlend;
+
+    // Subtle 28% front lip studio gel so metallic bevels echo the selected subject
+    _tempLipTarget.copy(COLOR_WHITE).lerp(_tempRimTarget, activeHasTint ? 0.28 : 0.0);
+    lipFill.color.lerp(_tempLipTarget, glowBlend);
+
+    pointerTipMat.color.lerp(jewelTarget, glowBlend);
+    pointerTipMat.emissive.lerp(jewelTarget, glowBlend);
+    pointerTipMat.emissiveIntensity = (activeHasTint ? 0.95 : 0.78) + breathe;
   }
 
   function renderFrame() {
@@ -1248,6 +1335,17 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
     }
   }
 
+  function setWeekDayColors(hexArray7) {
+    if (destroyed || !Array.isArray(hexArray7)) return;
+    for (let i = 0; i < DAY_COUNT; i++) {
+      segments[i].accentColor = parseAccentColor(hexArray7[i]);
+    }
+    if (prefersReducedMotion) {
+      updateVisuals(0, true);
+      renderFrame();
+    }
+  }
+
   function pause() {
     paused = true;
     stopLoop();
@@ -1321,6 +1419,7 @@ export function initPlannerDial(canvasEl, { onSelectDay } = {}) {
   return {
     setSelectedDay,
     setWeekProgress,
+    setWeekDayColors,
     pause,
     resume,
     destroy,

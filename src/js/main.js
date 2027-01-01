@@ -1467,13 +1467,55 @@ const PLANNER_QUICK_SUGGESTIONS = [
   { title: 'Ôn từ vựng Tiếng Anh', subjectId: 'tieng-anh' },
 ];
 
+const PLANNER_SUBJECT_ACCENTS = {
+  'tin-hoc': '#2dd4bf',
+  toan: '#60a5fa',
+  'vat-li': '#a78bfa',
+  'hoa-hoc': '#34d399',
+  'sinh-hoc': '#a3e635',
+  'ngu-van': '#f472b6',
+  'lich-su': '#fb923c',
+  'tieng-anh': '#38bdf8',
+  'gdqp-an': '#facc15',
+};
+const PLANNER_DEFAULT_ACCENT = '#e4e7ee';
+
+function getPlannerAccent(subjectId) {
+  if (subjectId && PLANNER_SUBJECT_ACCENTS[subjectId]) {
+    return PLANNER_SUBJECT_ACCENTS[subjectId];
+  }
+  const subj = subjectId ? getSubjectById(subjectId) : null;
+  return subj?.accent || PLANNER_DEFAULT_ACCENT;
+}
+
 function getWeekDayStats(weekDays, tasks) {
   return weekDays.map((day) => {
     const dayTasks = getTasksForDate(tasks, day.dateObj);
     const doneCount = dayTasks.filter((t) => isTaskCompletedOnDate(t, day.dateObj)).length;
     const totalCount = dayTasks.length;
     const ratio = totalCount > 0 ? doneCount / totalCount : 0;
-    return { day, dayTasks, doneCount, totalCount, ratio };
+    const isComplete = totalCount > 0 && doneCount === totalCount;
+    const dotColors = [];
+    for (const t of dayTasks) {
+      const c = getPlannerAccent(t.subjectId);
+      if (!dotColors.includes(c)) dotColors.push(c);
+      if (dotColors.length >= 4) break;
+    }
+    const leadTask =
+      dayTasks.find((t) => !isTaskCompletedOnDate(t, day.dateObj)) || dayTasks[0] || null;
+    const dominantAccent = leadTask ? getPlannerAccent(leadTask.subjectId) : null;
+    const ringColor = isComplete ? '#22c55e' : dominantAccent || '#d8dce6';
+    return {
+      day,
+      dayTasks,
+      doneCount,
+      totalCount,
+      ratio,
+      isComplete,
+      dotColors,
+      dominantAccent,
+      ringColor,
+    };
   });
 }
 
@@ -1508,6 +1550,9 @@ function syncPlannerDial(weekStats) {
   const idx = Math.max(0, Math.min(6, state.plannerSelectedDayIndex ?? 0));
   plannerDial.setSelectedDay(idx);
   plannerDial.setWeekProgress(weekStats.map((s) => s.ratio));
+  if (typeof plannerDial.setWeekDayColors === 'function') {
+    plannerDial.setWeekDayColors(weekStats.map((s) => s.dominantAccent));
+  }
 }
 
 function selectPlannerDay(idx) {
@@ -1521,18 +1566,21 @@ function syncHomePlannerState() {
   renderHomeShelves();
 }
 
-function renderPlannerRingSvg(ratio, isComplete) {
-  const r = 13;
+function renderPlannerRingSvg(ratio, isComplete, hasProgress) {
+  const r = 14;
   const c = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, ratio || 0));
   const offset = c * (1 - clamped);
+  const strokeCls = ['filmstrip-ring-fill'];
+  if (isComplete) strokeCls.push('is-complete');
+  else if (hasProgress) strokeCls.push('has-progress');
   return `
-    <svg class="filmstrip-ring" viewBox="0 0 34 34" aria-hidden="true">
-      <circle class="filmstrip-ring-track" cx="17" cy="17" r="${r}" />
+    <svg class="filmstrip-ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle class="filmstrip-ring-track" cx="18" cy="18" r="${r}" />
       <circle
-        class="filmstrip-ring-fill ${isComplete ? 'is-complete' : ''}"
-        cx="17"
-        cy="17"
+        class="${strokeCls.join(' ')}"
+        cx="18"
+        cy="18"
         r="${r}"
         stroke-dasharray="${c.toFixed(2)}"
         stroke-dashoffset="${offset.toFixed(2)}"
@@ -1631,8 +1679,9 @@ function seedSamplePlannerTasks() {
 function renderPlannerTaskRowHtml(task, dayObj, dateKey) {
   const done = isTaskCompletedOnDate(task, dayObj);
   const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+  const accent = getPlannerAccent(task.subjectId);
   return `
-    <div class="planner-task-row ${done ? 'is-done' : ''}">
+    <div class="planner-task-row ${done ? 'is-done' : ''}" style="--task-accent:${accent}">
       <button
         type="button"
         class="planner-check"
@@ -1646,7 +1695,7 @@ function renderPlannerTaskRowHtml(task, dayObj, dateKey) {
         <div class="planner-task-title">${escapeHtml(task.title)}</div>
         ${task.note ? `<div class="planner-task-note">${escapeHtml(task.note)}</div>` : ''}
         <div class="planner-task-meta">
-          <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
+          <span class="planner-subject-pill" style="--c:${accent}">
             <span class="planner-subject-dot" aria-hidden="true"></span>
             ${escapeHtml(subj ? subj.name : 'Chung')}
           </span>
@@ -1686,7 +1735,11 @@ function renderPlannerView() {
   const tomorrowWeekIdx = weekDays.findIndex((d) => d.dateKey === tomorrowKey);
   const recurringTasks = tasks.filter((t) => t.recurring);
 
-  // Sync 3D Mechanical Dial
+  // Sync 3D Mechanical Dial & Ambient Accent Glow
+  const dialStage = document.getElementById('planner-dial-stage');
+  if (dialStage) {
+    dialStage.style.setProperty('--dial-accent', selectedStat.ringColor || '#d8dce6');
+  }
   syncPlannerDial(weekStats);
 
   // Left Split Header
@@ -1736,27 +1789,29 @@ function renderPlannerView() {
   if (dialReadout) {
     dialReadout.innerHTML = `
       <span class="planner-dial-readout-main">
-        ${selectedDay.label} · ${selectedDay.dateLabel} — ${selectedStat.doneCount}/${selectedStat.totalCount} việc
+        <span class="planner-dial-readout-dot" aria-hidden="true"></span>
+        <span>${selectedDay.label} · ${selectedDay.dateLabel} — ${selectedStat.doneCount}/${selectedStat.totalCount} việc</span>
       </span>
       <span class="planner-dial-readout-hint">Bấm mặt số để chọn ngày</span>
     `;
   }
 
-  // 7-Day Horizontal Metallic Filmstrip
+  // 7-Day Horizontal Tonal Filmstrip (subject-colored rings + indicator dots)
   const filmstripHtml = `
     <div class="planner-filmstrip" role="tablist" aria-label="Chọn ngày từ Thứ 2 đến Chủ nhật">
       ${weekStats
-        .map(({ day, doneCount, totalCount, ratio }, idx) => {
+        .map(({ day, doneCount, totalCount, ratio, isComplete, dotColors, ringColor }, idx) => {
           const isSelected = idx === selectedIdx;
-          const isComplete = totalCount > 0 && doneCount === totalCount;
           const cls = ['filmstrip-day'];
           if (day.isToday) cls.push('is-today');
           if (isSelected) cls.push('is-selected');
           if (isComplete) cls.push('is-complete');
+          const visualRatio = totalCount > 0 && ratio === 0 ? 0.08 : ratio;
           return `
             <button
               type="button"
               class="${cls.join(' ')}"
+              style="--day-ring-color:${ringColor}"
               data-strip-day="${idx}"
               role="tab"
               aria-selected="${isSelected}"
@@ -1768,9 +1823,12 @@ function renderPlannerView() {
                 <span class="filmstrip-day-date">${day.dateLabel}</span>
               </div>
               <div class="filmstrip-ring-wrap">
-                ${renderPlannerRingSvg(ratio, isComplete)}
+                ${renderPlannerRingSvg(visualRatio, isComplete, totalCount > 0)}
+                <span class="filmstrip-ring-count">${doneCount}/${totalCount}</span>
               </div>
-              <span class="filmstrip-count">${doneCount}/${totalCount}</span>
+              <div class="filmstrip-dots" aria-hidden="true">
+                ${dotColors.map((c) => `<span class="filmstrip-dot" style="--dot-color:${c}"></span>`).join('')}
+              </div>
             </button>
           `;
         })
@@ -1798,15 +1856,16 @@ function renderPlannerView() {
           <p class="planner-empty-sub">Nhập nhanh ở thanh phía trên hoặc thêm 1 chạm từ gợi ý:</p>
           <div class="planner-suggestions">
             ${PLANNER_QUICK_SUGGESTIONS.map((sg) => {
-              const s = sg.subjectId ? getSubjectById(sg.subjectId) : null;
+              const accent = getPlannerAccent(sg.subjectId);
               return `
                 <button
                   type="button"
                   class="planner-suggest-chip"
+                  style="--c:${accent}"
                   data-pl-suggest="${escapeHtml(sg.title)}"
                   data-pl-suggest-subj="${escapeHtml(sg.subjectId || '')}"
                 >
-                  <span class="planner-suggest-dot" style="--chip-color:${s ? s.accent : '#d4d8e0'}" aria-hidden="true"></span>
+                  <span class="planner-suggest-dot" aria-hidden="true"></span>
                   <span>+ ${escapeHtml(sg.title)}</span>
                 </button>
               `;
@@ -1821,17 +1880,18 @@ function renderPlannerView() {
             .map((t) => {
               const done = isTaskCompletedOnDate(t, tomorrowObj);
               const subj = t.subjectId ? getSubjectById(t.subjectId) : null;
+              const accent = getPlannerAccent(t.subjectId);
               return `
                 <button
                   type="button"
                   class="planner-tomorrow-row ${done ? 'is-done' : ''}"
+                  style="--task-accent:${accent}"
                   data-jump-tomorrow="1"
                 >
                   <span class="planner-tomorrow-left">
-                    <span class="planner-subject-dot" style="--chip-color:${subj ? subj.accent : '#8e95a6'}" aria-hidden="true"></span>
                     <span class="planner-tomorrow-title">${escapeHtml(t.title)}</span>
                   </span>
-                  <span class="planner-tomorrow-subj">${escapeHtml(subj ? subj.shortName : 'Chung')}</span>
+                  <span class="planner-subject-pill" style="--c:${accent}">${escapeHtml(subj ? subj.shortName : 'Chung')}</span>
                 </button>
               `;
             })
@@ -1849,13 +1909,14 @@ function renderPlannerView() {
           ${recurringTasks
             .map((task) => {
               const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+              const accent = getPlannerAccent(task.subjectId);
               const activeDays = new Set(Array.isArray(task.daysOfWeek) ? task.daysOfWeek : []);
               return `
-                <div class="planner-habit-row">
+                <div class="planner-habit-row" style="--task-accent:${accent}">
                   <div class="planner-habit-top">
                     <div class="planner-habit-info">
                       <div class="planner-habit-title">${escapeHtml(task.title)}</div>
-                      <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'};margin-top:3px">
+                      <span class="planner-subject-pill" style="--c:${accent};margin-top:5px">
                         <span class="planner-subject-dot" aria-hidden="true"></span>
                         ${escapeHtml(subj ? subj.shortName : 'Chung')}
                       </span>
@@ -1957,16 +2018,16 @@ function renderPlannerView() {
       </div>
     `;
   } else {
-    // Mode 2 — Linear / Apple Calendar hairline-divided 7-day agenda
+    // Mode 2 — Borderless tonal 7-day agenda
     bodyHtml = `
       <div class="planner-agenda" role="list" aria-label="Lịch trình cả tuần">
         ${weekStats
-          .map(({ day, dayTasks, doneCount, totalCount }, idx) => {
+          .map(({ day, dayTasks, doneCount, totalCount, ringColor }, idx) => {
             const cls = ['agenda-day-row'];
             if (day.isToday) cls.push('is-today');
             if (idx === selectedIdx) cls.push('is-selected');
             return `
-              <div class="${cls.join(' ')}" role="listitem">
+              <div class="${cls.join(' ')}" style="--day-accent:${ringColor}" role="listitem">
                 <button
                   type="button"
                   class="agenda-day-meta"
@@ -1993,8 +2054,9 @@ function renderPlannerView() {
                           .map((task) => {
                             const done = isTaskCompletedOnDate(task, day.dateObj);
                             const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+                            const accent = getPlannerAccent(task.subjectId);
                             return `
-                              <div class="agenda-task-inline ${done ? 'is-done' : ''}">
+                              <div class="agenda-task-inline ${done ? 'is-done' : ''}" style="--task-accent:${accent}">
                                 <button
                                   type="button"
                                   class="planner-check"
@@ -2005,7 +2067,7 @@ function renderPlannerView() {
                                   ${done ? getCheckSvg() : ''}
                                 </button>
                                 <span class="agenda-task-text">${escapeHtml(task.title)}</span>
-                                <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
+                                <span class="planner-subject-pill" style="--c:${accent}">
                                   <span class="planner-subject-dot" aria-hidden="true"></span>
                                   ${escapeHtml(subj ? subj.shortName : 'Chung')}
                                 </span>
