@@ -41,6 +41,7 @@ import {
   toggleTaskOnDate,
   getTasksForDate,
   createTaskObject,
+  parseSmartSchedule,
 } from './planner.js';
 import {
   getFilteredQuestions,
@@ -761,6 +762,7 @@ function renderCompactTaskRows(list, dateObj, dateKey) {
           <div class="htc-task-body">
             <div class="htc-task-title">${escapeHtml(task.title)}</div>
             <div class="htc-task-meta">
+              ${task.time ? `<span class="planner-time-chip">${escapeHtml(task.time)}</span>` : ''}
               <span class="task-chip" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
                 <span class="task-chip-dot" aria-hidden="true"></span>
                 ${escapeHtml(subj ? subj.shortName : 'Chung')}
@@ -1744,6 +1746,7 @@ function renderPlannerTaskRowHtml(task, dayObj, dateKey) {
         <div class="planner-task-title">${escapeHtml(task.title)}</div>
         ${task.note ? `<div class="planner-task-note">${escapeHtml(task.note)}</div>` : ''}
         <div class="planner-task-meta">
+          ${task.time ? `<span class="planner-time-chip">${escapeHtml(task.time)}</span>` : ''}
           <span class="planner-subject-pill" style="--c:${accent}">
             <span class="planner-subject-dot" aria-hidden="true"></span>
             ${escapeHtml(subj ? subj.name : 'Chung')}
@@ -1938,6 +1941,7 @@ function renderPlannerView() {
                   data-jump-tomorrow="1"
                 >
                   <span class="planner-tomorrow-left">
+                    ${t.time ? `<span class="planner-time-chip">${escapeHtml(t.time)}</span>` : ''}
                     <span class="planner-tomorrow-title">${escapeHtml(t.title)}</span>
                   </span>
                   <span class="planner-subject-pill" style="--c:${accent}">${escapeHtml(subj ? subj.shortName : 'Chung')}</span>
@@ -2116,6 +2120,7 @@ function renderPlannerView() {
                                   ${done ? getCheckSvg() : ''}
                                 </button>
                                 <span class="agenda-task-text">${escapeHtml(task.title)}</span>
+                                ${task.time ? `<span class="planner-time-chip">${escapeHtml(task.time)}</span>` : ''}
                                 <span class="planner-subject-pill" style="--c:${accent}">
                                   <span class="planner-subject-dot" aria-hidden="true"></span>
                                   ${escapeHtml(subj ? subj.shortName : 'Chung')}
@@ -3656,6 +3661,91 @@ function bindEvents() {
     } catch {
       setDialogStatus('aq-bulk-status', 'Cú pháp JSON không hợp lệ. Vui lòng kiểm tra dấu ngoặc/dấu phẩy.', true);
     }
+  });
+
+function renderSmartSchedulePreview() {
+  const input = document.getElementById('planner-smart-input');
+  const preview = document.getElementById('planner-smart-preview');
+  if (!input || !preview) return;
+  const raw = input.value.trim();
+  if (!raw) {
+    preview.hidden = true;
+    preview.innerHTML = '';
+    return;
+  }
+  const items = parseSmartSchedule(raw, getTodayDate());
+  if (!items.length) {
+    preview.hidden = true;
+    preview.innerHTML = '';
+    return;
+  }
+  preview.hidden = false;
+  preview.innerHTML = items
+    .map((item) => {
+      const subj = item.subjectId ? getSubjectById(item.subjectId) : null;
+      const accent = getPlannerAccent(item.subjectId);
+      const metaParts = [escapeHtml(item.daySummaryLabel)];
+      if (item.time) metaParts.push(escapeHtml(item.time));
+      return `
+        <div class="smart-preview-item" style="--c:${accent}">
+          <span class="smart-preview-meta">
+            <span>${metaParts.join(' · ')}</span>
+            <span>·</span>
+            <span class="smart-preview-subj">${escapeHtml(subj ? subj.shortName : 'Chung')}</span>
+            ${item.recurring ? '<span>· Lặp hàng tuần</span>' : ''}
+          </span>
+          <span class="smart-preview-title">${escapeHtml(item.title)}</span>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+  // Smart Natural-Language Schedule Command Bar bindings
+  const smartInput = document.getElementById('planner-smart-input');
+  smartInput?.addEventListener('input', renderSmartSchedulePreview);
+  document.getElementById('planner-smart-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = smartInput?.value.trim() || '';
+    if (!raw) return;
+
+    const weekDays = getCurrentWeekDays(new Date());
+    const items = parseSmartSchedule(raw, getTodayDate());
+    if (!items.length) {
+      showToast('Chưa nhận diện được nhiệm vụ. Hãy thử gõ rõ hơn nhé.');
+      return;
+    }
+
+    for (const item of items) {
+      addTask(
+        createTaskObject({
+          title: item.title,
+          time: item.time,
+          subjectId: item.subjectId,
+          recurring: item.recurring,
+          daysOfWeek: item.daysOfWeek,
+          date: item.date,
+        })
+      );
+    }
+
+    // Jump 3D dial & selected day to first added task's day
+    const first = items[0];
+    let jumpIdx = -1;
+    if (first.recurring && first.daysOfWeek.length > 0) {
+      jumpIdx = weekDays.findIndex((wd) => wd.dow === first.daysOfWeek[0]);
+    } else if (first.date) {
+      jumpIdx = weekDays.findIndex((wd) => wd.dateKey === first.date);
+    }
+    if (jumpIdx >= 0) {
+      state.plannerSelectedDayIndex = jumpIdx;
+    }
+
+    if (smartInput) smartInput.value = '';
+    renderSmartSchedulePreview();
+    syncHomePlannerState();
+    renderPlannerView();
+    showToast(`Đã tự động thêm ${items.length} nhiệm vụ vào lịch tuần.`);
   });
 
   // Planner task dialog bindings

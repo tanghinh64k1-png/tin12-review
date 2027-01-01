@@ -190,6 +190,23 @@
               </div>
             </div>
           </div>
+          <!-- Smart Vietnamese Natural-Language Command Bar -->
+          <section class="planner-smart-bar" id="planner-smart-bar" aria-label="Nhập lịch thông minh bằng tiếng Việt">
+            <form class="planner-smart-form" id="planner-smart-form">
+              <span class="planner-smart-icon" aria-hidden="true">✦</span>
+              <input
+                type="text"
+                id="planner-smart-input"
+                class="planner-smart-input"
+                placeholder='Nhập tự nhiên: "Thứ 2 4h30 học thêm toán hàng tuần, thứ 7 7h nộp bài văn trên lớp"...'
+                autocomplete="off"
+              />
+              <button type="submit" id="planner-smart-submit" class="planner-smart-submit">
+                Thêm tự động
+              </button>
+            </form>
+            <div class="planner-smart-preview" id="planner-smart-preview" aria-live="polite" hidden></div>
+          </section>
           <div id="planner-content">
             <!-- Rendered dynamically -->
           </div>
