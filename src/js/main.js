@@ -1047,6 +1047,18 @@ function renderSubjectsHubView() {
   });
 }
 
+function getLessonTopicLabel(subject, lesson) {
+  if (subject?.id === 'tin-hoc') {
+    const n = Number(lesson?.number);
+    if (n === 1 || n === 2) return 'Chủ đề A · Trí tuệ nhân tạo';
+    if (n === 6) return 'Chủ đề D · Đạo đức & Văn hóa số';
+    if (n >= 7 && n <= 12) return 'Chủ đề F · Tạo trang web HTML';
+    if (n === 13) return 'Chủ đề F · Định dạng CSS';
+    return 'Tin học 12';
+  }
+  return `${subject?.shortName || 'Môn'} · Chương ${lesson?.number ?? ''}`.trim();
+}
+
 // ===== SINGLE SUBJECT WORKSPACE VIEW =====
 function renderSubjectWorkspaceView() {
   const container = document.getElementById('subject-workspace-content');
@@ -1155,10 +1167,10 @@ function renderSubjectWorkspaceView() {
         </div>
       </div>
 
-      <div class="section-head" style="margin-bottom:18px">
+      <div class="section-head" style="margin-bottom:16px">
         <div>
-          <h3 class="composer-title" style="font-size:1.28rem">Bài học / Chuyên đề</h3>
-          <p class="section-desc">Bấm “Luyện bài này” để ôn ngay hoặc đánh dấu tròn để ghép đề bên dưới.</p>
+          <h3 class="composer-title" style="font-size:1.26rem">Bài học / Chuyên đề</h3>
+          <p class="section-desc">Bấm vào bài để luyện ngay, hoặc tick tròn để chọn ghép đề.</p>
         </div>
         <div class="section-tools">
           <button class="chip-btn" id="btn-ws-select-all" type="button">Chọn tất cả</button>
@@ -1172,41 +1184,42 @@ function renderSubjectWorkspaceView() {
             const selected = selectedSet.has(l.id);
             const st = stats[l.id];
             const bestPct = st ? st.bestPercent : 0;
-            const wrongCount = subjectQuestions.filter((q) => q.lessonId === l.id && wrongSet.has(q.id)).length;
-            const numLabel = String(l.number).padStart(2, '0');
+            const topicLabel = getLessonTopicLabel(subject, l);
             return `
               <article class="lesson-card ${selected ? 'is-selected' : ''}">
                 <div class="lesson-card-top">
-                  <span class="lesson-num">${numLabel}</span>
-                  <button class="lesson-select-toggle" type="button" data-ws-action="toggle" data-lesson-id="${escapeHtml(l.id)}" aria-pressed="${selected}">
+                  <span class="lesson-topic" title="${escapeHtml(topicLabel)}">${escapeHtml(topicLabel)}</span>
+                  <button
+                    class="lesson-select-toggle"
+                    type="button"
+                    data-ws-action="toggle"
+                    data-lesson-id="${escapeHtml(l.id)}"
+                    aria-pressed="${selected}"
+                    aria-label="${selected ? 'Bỏ chọn ghép đề' : 'Chọn ghép đề'}: ${escapeHtml(l.code)}"
+                    title="${selected ? 'Bỏ chọn ghép đề' : 'Chọn ghép đề'}"
+                  >
                     <span class="lesson-check-ring" aria-hidden="true">${selected ? getCheckSvg() : ''}</span>
-                    <span>${selected ? 'Ghép đề' : 'Chọn'}</span>
                   </button>
                 </div>
 
-                <div class="lesson-body">
-                  <div class="lesson-code">${escapeHtml(l.code)}</div>
+                <button
+                  type="button"
+                  class="lesson-tile-trigger"
+                  data-ws-action="practice"
+                  data-lesson-id="${escapeHtml(l.id)}"
+                >
+                  <span class="lesson-code">${escapeHtml(l.code)}</span>
                   <h4 class="lesson-title">${escapeHtml(l.title)}</h4>
-                  <div class="lesson-counts">
-                    <span>${l.mcqCount} trắc nghiệm, ${l.tfCount} đúng/sai</span>
-                    ${wrongCount > 0 ? `<span class="count-tag tag-wrong">${wrongCount} câu sai</span>` : ''}
-                  </div>
-                  <div class="lesson-progress">
-                    <div class="progress-meta">
-                      <span>${st ? `Cao nhất: ${bestPct}% (${st.sessions} lượt)` : 'Chưa luyện tập'}</span>
-                      <span>${bestPct}%</span>
-                    </div>
-                    <div class="progress-track">
-                      <div class="progress-fill" style="--progress:${Math.max(0, Math.min(1, bestPct / 100))}"></div>
-                    </div>
-                  </div>
-                </div>
+                </button>
 
-                <div class="lesson-card-actions">
-                  <button class="btn-lesson-start" type="button" data-ws-action="practice" data-lesson-id="${escapeHtml(l.id)}">
-                    Luyện bài này
-                  </button>
-                  <button class="btn-lesson-exam" type="button" data-ws-action="exam" data-lesson-id="${escapeHtml(l.id)}">
+                <div class="lesson-micro-foot">
+                  ${bestPct > 0 ? `<span class="lesson-best-pill">• ${bestPct}%</span>` : ''}
+                  <button
+                    class="btn-lesson-exam-mini"
+                    type="button"
+                    data-ws-action="exam"
+                    data-lesson-id="${escapeHtml(l.id)}"
+                  >
                     Thi thử
                   </button>
                 </div>
