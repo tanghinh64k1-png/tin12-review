@@ -3,9 +3,21 @@ const KEYS = {
   STATS: 'tin12_lesson_stats_v1',
   HISTORY: 'tin12_quiz_history_v1',
   PREFS: 'tin12_prefs_v1',
+  CUSTOM_QUESTIONS: 'mthong_custom_questions_v1',
+  TASKS: 'mthong_weekly_tasks_v1',
 };
 
 const MAX_HISTORY = 20;
+
+const DEFAULT_PREFS = {
+  shuffleQuestions: true,
+  shuffleOptions: true,
+  soundFx: false,
+};
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 function readJson(key, fallback) {
   try {
@@ -103,15 +115,12 @@ export function clearHistory() {
 }
 
 export function getPrefs() {
-  return readJson(KEYS.PREFS, {
-    shuffleQuestions: true,
-    shuffleOptions: true,
-    soundFx: false,
-  });
+  const saved = readJson(KEYS.PREFS, DEFAULT_PREFS);
+  return isPlainObject(saved) ? { ...DEFAULT_PREFS, ...saved } : { ...DEFAULT_PREFS };
 }
 
 export function savePrefs(prefs) {
-  writeJson(KEYS.PREFS, prefs);
+  writeJson(KEYS.PREFS, isPlainObject(prefs) ? { ...DEFAULT_PREFS, ...prefs } : { ...DEFAULT_PREFS });
 }
 
 export function formatTimeAgo(isoString) {
@@ -128,4 +137,230 @@ export function formatTimeAgo(isoString) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+// ---------------------------------------------------------------------------
+// Custom questions storage (mthong_custom_questions_v1)
+// ---------------------------------------------------------------------------
+
+function normalizeCustomQuestion(questionObj) {
+  if (!isPlainObject(questionObj)) return null;
+  const id =
+    typeof questionObj.id === 'string' && questionObj.id.trim()
+      ? questionObj.id.trim()
+      : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  return {
+    ...questionObj,
+    id,
+    images: Array.isArray(questionObj.images) ? questionObj.images : [],
+  };
+}
+
+export function getCustomQuestions() {
+  const list = readJson(KEYS.CUSTOM_QUESTIONS, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function addCustomQuestion(questionObj) {
+  const normalized = normalizeCustomQuestion(questionObj);
+  if (!normalized) return null;
+
+  const list = getCustomQuestions();
+  const idx = list.findIndex((q) => q && q.id === normalized.id);
+  if (idx >= 0) {
+    list[idx] = normalized;
+  } else {
+    list.push(normalized);
+  }
+  writeJson(KEYS.CUSTOM_QUESTIONS, list);
+  return normalized;
+}
+
+export function importCustomQuestions(questionList) {
+  if (!Array.isArray(questionList)) {
+    return { ok: false, added: 0, updated: 0, skipped: 0, total: getCustomQuestions().length, error: 'Dữ liệu nhập phải là một mảng câu hỏi.' };
+  }
+
+  const list = getCustomQuestions();
+  const indexById = new Map(list.map((q, i) => [q && q.id, i]));
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const raw of questionList) {
+    if (!isPlainObject(raw) || !raw.question || !raw.type) {
+      skipped++;
+      continue;
+    }
+    const normalized = normalizeCustomQuestion(raw);
+    if (!normalized) {
+      skipped++;
+      continue;
+    }
+    const existingIdx = indexById.get(normalized.id);
+    if (existingIdx !== undefined) {
+      list[existingIdx] = normalized;
+      updated++;
+    } else {
+      indexById.set(normalized.id, list.length);
+      list.push(normalized);
+      added++;
+    }
+  }
+
+  writeJson(KEYS.CUSTOM_QUESTIONS, list);
+  return { ok: true, added, updated, skipped, total: list.length };
+}
+
+export function deleteCustomQuestion(id) {
+  const list = getCustomQuestions();
+  const next = list.filter((q) => q && q.id !== id);
+  writeJson(KEYS.CUSTOM_QUESTIONS, next);
+  return next.length !== list.length;
+}
+
+// ---------------------------------------------------------------------------
+// Weekly planner tasks storage (mthong_weekly_tasks_v1)
+// ---------------------------------------------------------------------------
+
+export function getTasks() {
+  const list = readJson(KEYS.TASKS, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveTasks(tasks) {
+  writeJson(KEYS.TASKS, Array.isArray(tasks) ? tasks : []);
+}
+
+export function addTask(task) {
+  if (!isPlainObject(task)) return null;
+  const saved = {
+    ...task,
+    id:
+      typeof task.id === 'string' && task.id.trim()
+        ? task.id.trim()
+        : `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    completions: isPlainObject(task.completions) ? { ...task.completions } : {},
+    createdAt: task.createdAt || new Date().toISOString(),
+  };
+  const tasks = getTasks();
+  tasks.push(saved);
+  saveTasks(tasks);
+  return saved;
+}
+
+export function updateTask(id, patch) {
+  const tasks = getTasks();
+  const idx = tasks.findIndex((t) => t && t.id === id);
+  if (idx < 0) return null;
+
+  const current = tasks[idx];
+  const updated = isPlainObject(patch)
+    ? { ...current, ...patch, id: current.id }
+    : current;
+
+  tasks[idx] = updated;
+  saveTasks(tasks);
+  return updated;
+}
+
+export function deleteTask(id) {
+  const tasks = getTasks();
+  const next = tasks.filter((t) => t && t.id !== id);
+  saveTasks(next);
+  return next.length !== tasks.length;
+}
+
+// ---------------------------------------------------------------------------
+// Full JSON backup export / import
+// ---------------------------------------------------------------------------
+
+export function exportAllData() {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    wrongIds: getWrongIds(),
+    lessonStats: getLessonStats(),
+    history: getHistory(),
+    prefs: getPrefs(),
+    customQuestions: getCustomQuestions(),
+    tasks: getTasks(),
+  };
+}
+
+export function importAllData(payload) {
+  if (!isPlainObject(payload)) {
+    return { ok: false, error: 'Dữ liệu sao lưu không hợp lệ (cần là một đối tượng JSON).' };
+  }
+
+  if (payload.version !== undefined && payload.version !== 1) {
+    return { ok: false, error: `Phiên bản sao lưu không được hỗ trợ: ${String(payload.version)}.` };
+  }
+
+  const recognizedKeys = [
+    'wrongIds',
+    'lessonStats',
+    'history',
+    'prefs',
+    'customQuestions',
+    'tasks',
+  ];
+  const presentKeys = recognizedKeys.filter((k) => k in payload && payload[k] !== undefined);
+  if (presentKeys.length === 0) {
+    return { ok: false, error: 'Tệp sao lưu không chứa trường dữ liệu hợp lệ nào.' };
+  }
+
+  // Atomic validation before writing anything
+  if ('wrongIds' in payload && payload.wrongIds !== undefined && !Array.isArray(payload.wrongIds)) {
+    return { ok: false, error: 'Trường wrongIds phải là một mảng.' };
+  }
+  if ('lessonStats' in payload && payload.lessonStats !== undefined && !isPlainObject(payload.lessonStats)) {
+    return { ok: false, error: 'Trường lessonStats phải là một đối tượng.' };
+  }
+  if ('history' in payload && payload.history !== undefined && !Array.isArray(payload.history)) {
+    return { ok: false, error: 'Trường history phải là một mảng.' };
+  }
+  if ('prefs' in payload && payload.prefs !== undefined && !isPlainObject(payload.prefs)) {
+    return { ok: false, error: 'Trường prefs phải là một đối tượng.' };
+  }
+  if ('customQuestions' in payload && payload.customQuestions !== undefined && !Array.isArray(payload.customQuestions)) {
+    return { ok: false, error: 'Trường customQuestions phải là một mảng.' };
+  }
+  if ('tasks' in payload && payload.tasks !== undefined && !Array.isArray(payload.tasks)) {
+    return { ok: false, error: 'Trường tasks phải là một mảng.' };
+  }
+
+  if (Array.isArray(payload.wrongIds)) {
+    setWrongIds(payload.wrongIds.filter((id) => typeof id === 'string'));
+  }
+  if (isPlainObject(payload.lessonStats)) {
+    writeJson(KEYS.STATS, payload.lessonStats);
+  }
+  if (Array.isArray(payload.history)) {
+    writeJson(KEYS.HISTORY, payload.history.slice(0, MAX_HISTORY));
+  }
+  if (isPlainObject(payload.prefs)) {
+    savePrefs(payload.prefs);
+  }
+  if (Array.isArray(payload.customQuestions)) {
+    const cleaned = payload.customQuestions
+      .map((q) => normalizeCustomQuestion(q))
+      .filter(Boolean);
+    writeJson(KEYS.CUSTOM_QUESTIONS, cleaned);
+  }
+  if (Array.isArray(payload.tasks)) {
+    saveTasks(payload.tasks.filter((t) => isPlainObject(t)));
+  }
+
+  return {
+    ok: true,
+    counts: {
+      wrongIds: getWrongIds().length,
+      lessonStats: Object.keys(getLessonStats()).length,
+      history: getHistory().length,
+      prefs: Object.keys(getPrefs()).length,
+      customQuestions: getCustomQuestions().length,
+      tasks: getTasks().length,
+    },
+  };
 }

@@ -21,6 +21,7 @@ export function shuffleArray(arr) {
 
 export function getFilteredQuestions(allQuestions, config) {
   const {
+    subjectId = null,
     lessonIds = [],
     type = 'all',
     level = 'all',
@@ -28,6 +29,10 @@ export function getFilteredQuestions(allQuestions, config) {
   } = config;
 
   let pool = allQuestions;
+
+  if (subjectId) {
+    pool = pool.filter((q) => q.subjectId === subjectId);
+  }
 
   if (Array.isArray(questionIds)) {
     const idSet = new Set(questionIds);
@@ -83,6 +88,7 @@ function prepareQuestionItem(q, shuffleOptions) {
 export function createQuizSession(allQuestions, config) {
   const {
     mode = 'practice', // 'practice' | 'exam'
+    subjectId = null,
     lessonIds = [],
     type = 'all',
     level = 'all',
@@ -95,6 +101,7 @@ export function createQuizSession(allQuestions, config) {
   } = config;
 
   let pool = getFilteredQuestions(allQuestions, {
+    subjectId,
     lessonIds,
     type,
     level,
@@ -127,9 +134,14 @@ export function createQuizSession(allQuestions, config) {
   const tfCount = items.filter((q) => q.type === 'truefalse').length;
   const durationSeconds = mode === 'exam' ? Math.max(120, mcqCount * 45 + tfCount * 90) : 0;
 
+  const itemSubjectIds = [...new Set(items.map((q) => q.subjectId).filter(Boolean))];
+  const resolvedSubjectId =
+    subjectId || (itemSubjectIds.length === 1 ? itemSubjectIds[0] : null);
+
   return {
     id: `sess-${Date.now()}`,
     mode,
+    subjectId: resolvedSubjectId,
     isReviewMistakes,
     title,
     lessonIds: [...new Set(items.map((q) => q.lessonId))],
@@ -224,6 +236,7 @@ export function gradeSession(session) {
 
     if (!perLesson[item.lessonId]) {
       perLesson[item.lessonId] = {
+        subjectId: item.subjectId || session.subjectId || null,
         lessonId: item.lessonId,
         lessonCode: item.lessonCode,
         lessonTitle: item.lessonTitle,
@@ -253,6 +266,7 @@ export function gradeSession(session) {
   );
 
   return {
+    subjectId: session.subjectId || null,
     score10,
     rawEarned: Number(rawEarned.toFixed(2)),
     rawMax: Number(rawMax.toFixed(2)),

@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TIN 12 LAB — Ôn tập cuối kì HKI</title>
+    <title>MTHONG STUDY — 9 Môn Lớp 12 &amp; Lịch Tuần</title>
     <meta
       name="description"
-      content="Web ôn tập môn Tin học 12 HKI chia theo từng bài (Bài 1–13), hỗ trợ trắc nghiệm 4 lựa chọn và Đúng/Sai chuẩn thang điểm THPT 2025."
+      content="MTHONG STUDY — Không gian học tập lớp 12 với 9 môn học (Tin học 289 câu thật cùng Toán, Lý, Hóa, Sinh, Văn, Sử, Anh, GDQP-AN) và lịch tuần lặp lại hàng tuần."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -21,19 +21,21 @@
       <div class="noise-overlay"></div>
     </div>
 
-    <!-- 3D WebGL Canvas (Home only) -->
+    <!-- 3D WebGL Canvas (Home Storytelling Stage) -->
     <canvas id="hero-canvas" aria-hidden="true"></canvas>
 
     <!-- Persistent Top Navigation -->
     <header class="site-header" id="site-header">
       <div class="container header-inner">
-        <button class="brand magnetic" data-nav="home" type="button">
+        <button class="brand magnetic" data-nav="home" type="button" aria-label="MTHONG STUDY — Về trang chủ">
           <span class="brand-mark" aria-hidden="true"></span>
-          <span class="brand-text">TIN 12 <em>LAB</em></span>
+          <span class="brand-text">MTHONG <em>STUDY</em></span>
         </button>
 
         <nav class="nav-links" aria-label="Điều hướng chính">
-          <button class="nav-btn is-active" data-nav="home" type="button">Bài học</button>
+          <button class="nav-btn is-active" data-nav="home" type="button">Trang chủ</button>
+          <button class="nav-btn" data-nav="subjects" type="button">9 Môn học</button>
+          <button class="nav-btn" data-nav="planner" type="button">Lịch tuần</button>
           <button class="nav-btn" data-nav="mistakes" type="button">
             Ôn câu sai
             <span class="nav-badge is-zero" id="nav-wrong-count">0</span>
@@ -42,8 +44,11 @@
         </nav>
 
         <div class="header-actions">
-          <button class="btn-ghost-sm magnetic" id="btn-quick-exam" type="button">
-            Thi thử nhanh
+          <button class="btn-ghost-sm magnetic" id="btn-open-backup" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+            </svg>
+            <span>Sao lưu</span>
           </button>
         </div>
       </div>
@@ -51,162 +56,178 @@
 
     <!-- Main Dynamic Views -->
     <main id="app-main">
-      <!-- HOME VIEW -->
-      <section class="view is-active" id="view-home" aria-label="Trang chủ ôn tập">
-        <!-- Hero -->
-        <div class="hero container">
-          <div class="hero-content">
-            <div class="hero-eyebrow">Ôn tập cuối kì HKI, Tin học 12</div>
-
-            <h1 class="hero-title">
-              <span class="hero-line-wrap"><span class="hero-title-line">LÀM CHỦ</span></span>
-              <span class="hero-line-wrap"><span class="hero-title-line hero-title-accent">TIN HỌC 12</span></span>
-              <span class="hero-line-wrap"><span class="hero-title-line">THEO TỪNG BÀI.</span></span>
-            </h1>
-
-            <p class="hero-sub">
-              <strong id="hero-total-questions">--</strong> câu hỏi chia gọn theo từng bài từ
-              <strong id="hero-lesson-range">Bài 1 đến Bài 13</strong>. Đầy đủ
-              <strong>Trắc nghiệm 4 lựa chọn</strong> và <strong>Đúng / Sai</strong> chuẩn thang
-              điểm THPT 2025.
-            </p>
-
-            <div class="hero-actions">
-              <button class="btn-primary magnetic" id="btn-scroll-lessons" type="button">
-                <span>Chọn bài ôn tập</span>
-              </button>
-              <button class="btn-secondary magnetic" id="btn-hero-wrong" type="button">
-                Ôn lại câu sai (<span id="hero-wrong-count">0</span>)
-              </button>
-            </div>
-
-            <div class="hero-stats" id="hero-stats">
-              <div class="stat-pill">
-                <strong id="stat-total-lessons">--</strong>
-                <span>Bài học</span>
+      <!-- HOME VIEW — 4-Chapter Cinematic 3D Product Storytelling -->
+      <section class="view is-active" id="view-home" aria-label="Trang chủ MTHONG STUDY">
+        <!-- Chapter 0: Hero -->
+        <div class="story-chapter chapter-hero" data-chapter="0">
+          <div class="container hero-stage">
+            <div class="hero-content">
+              <div class="hero-eyebrow">
+                <span class="eyebrow-dot" aria-hidden="true"></span>
+                <span>MTHONG STUDY · Lớp 12 HKI</span>
               </div>
-              <div class="stat-pill">
-                <strong id="stat-total-mcq">--</strong>
-                <span>Câu trắc nghiệm</span>
-              </div>
-              <div class="stat-pill">
-                <strong id="stat-total-tf">--</strong>
-                <span>Câu Đúng / Sai</span>
-              </div>
-            </div>
-          </div>
 
-          <div class="scroll-hint" aria-hidden="true">
-            <span>Cuộn để xem từng bài</span>
-            <div class="scroll-line"></div>
-          </div>
-        </div>
+              <h1 class="hero-title">
+                <span class="hero-line-wrap"><span class="hero-title-line">HỌC TẬP LỚP 12.</span></span>
+                <span class="hero-line-wrap"><span class="hero-title-line hero-title-accent">CHÍN MÔN.</span></span>
+                <span class="hero-line-wrap"><span class="hero-title-line">MỘT KHÔNG GIAN.</span></span>
+              </h1>
 
-        <!-- Lessons Section -->
-        <div class="lessons-section container" id="lessons-section">
-          <div class="section-head">
-            <div>
-              <h2 class="section-title">Ôn tập theo từng bài</h2>
-              <p class="section-desc">
-                Bấm <strong>“Luyện bài này”</strong> để ôn ngay 1 bài, hoặc tích chọn nhiều bài để
-                ghép thành đề tổng hợp bên dưới.
+              <p class="hero-sub">
+                Tập trung ôn luyện <strong id="hero-total-subjects">9</strong> môn học với
+                <strong id="hero-total-questions">--</strong> câu hỏi (bao gồm
+                <strong id="hero-tin-count">289</strong> câu Tin học thật), theo dõi
+                <strong>lịch tuần lặp lại</strong> và lưu tiến độ trực tiếp trên trình duyệt.
               </p>
-            </div>
-            <div class="section-tools">
-              <button class="chip-btn" id="btn-select-all-lessons" type="button">Chọn tất cả</button>
-              <button class="chip-btn" id="btn-clear-selected-lessons" type="button">Bỏ chọn</button>
-            </div>
-          </div>
 
-          <div class="lesson-grid" id="lesson-grid">
-            <!-- Rendered dynamically -->
+              <div class="hero-actions">
+                <button class="btn-primary btn-lg magnetic" id="btn-hero-subjects" type="button">
+                  <span>Vào 9 môn học</span>
+                </button>
+                <button class="btn-secondary btn-lg magnetic" id="btn-hero-today" type="button">
+                  <span>Xem lịch hôm nay</span>
+                </button>
+              </div>
+
+              <div class="hero-stats" id="hero-stats">
+                <div class="stat-pill">
+                  <strong id="stat-home-subjects">9</strong>
+                  <span>Môn học</span>
+                </div>
+                <div class="stat-pill">
+                  <strong id="stat-home-questions">--</strong>
+                  <span>Câu hỏi sẵn sàng</span>
+                </div>
+                <div class="stat-pill">
+                  <strong id="stat-home-tasks">0/0</strong>
+                  <span>Nhiệm vụ hôm nay</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="chapter-indicator" aria-hidden="true">
+              <span class="chapter-dot is-active" data-ch-dot="0"></span>
+              <span class="chapter-dot" data-ch-dot="1"></span>
+              <span class="chapter-dot" data-ch-dot="2"></span>
+              <span class="chapter-dot" data-ch-dot="3"></span>
+            </div>
+
+            <div class="scroll-hint" aria-hidden="true">
+              <span>Cuộn để khám phá</span>
+              <div class="scroll-line"></div>
+            </div>
           </div>
         </div>
 
-        <!-- Custom Practice / Exam Composer -->
-        <div class="composer-section container" id="composer-section">
-          <div class="composer-card">
-            <div class="composer-top">
+        <!-- Chapter 1: Interactive 9-Subject Showcase -->
+        <div class="story-chapter chapter-subjects" data-chapter="1" id="home-subjects-chapter">
+          <div class="container">
+            <div class="story-head">
               <div>
-                <h2 class="composer-title">Ghép đề theo ý muốn</h2>
-                <p class="composer-subtitle" id="composer-selected-summary">
-                  Đang tính số câu hỏi phù hợp...
+                <span class="section-kicker story-eyebrow">01 · KHÁM PHÁ</span>
+                <h2 class="section-title story-heading">Khám phá 9 Môn học</h2>
+                <p class="section-desc story-lead">
+                  Di chuột hoặc chọn từng môn để ánh sáng studio chuyển sắc theo môn học. Bấm vào bất kỳ môn nào để mở không gian luyện đề riêng.
                 </p>
               </div>
-              <div class="mode-switch" role="group" aria-label="Chế độ làm bài">
-                <button class="mode-btn is-active" data-mode="practice" type="button">
-                  Luyện tập
-                </button>
-                <button class="mode-btn" data-mode="exam" type="button">
-                  Thi thử
-                </button>
-              </div>
-            </div>
-
-            <div class="composer-grid">
-              <div class="control-group">
-                <label class="control-label">Dạng câu hỏi</label>
-                <div class="segmented" data-filter="type">
-                  <button class="seg-btn is-active" data-value="all" type="button">Cả hai</button>
-                  <button class="seg-btn" data-value="mcq" type="button">Trắc nghiệm</button>
-                  <button class="seg-btn" data-value="truefalse" type="button">Đúng / Sai</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <label class="control-label">Mức độ</label>
-                <div class="segmented" data-filter="level">
-                  <button class="seg-btn is-active" data-value="all" type="button">Tất cả</button>
-                  <button class="seg-btn" data-value="B" type="button">Biết</button>
-                  <button class="seg-btn" data-value="H" type="button">Hiểu</button>
-                  <button class="seg-btn" data-value="V" type="button">Vận dụng</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <label class="control-label">Số lượng câu</label>
-                <div class="segmented" data-filter="count">
-                  <button class="seg-btn" data-value="10" type="button">10</button>
-                  <button class="seg-btn is-active" data-value="20" type="button">20</button>
-                  <button class="seg-btn" data-value="40" type="button">40</button>
-                  <button class="seg-btn" data-value="all" type="button">Tất cả</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="composer-bottom">
-              <div class="toggles-row">
-                <label class="toggle-switch">
-                  <input type="checkbox" id="opt-shuffle-q" checked />
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-label">Xáo trộn câu hỏi</span>
-                </label>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="opt-shuffle-o" checked />
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-label">Xáo trộn đáp án A–D</span>
-                </label>
-              </div>
-
-              <button class="btn-primary btn-lg magnetic" id="btn-start-custom" type="button">
-                <span id="btn-start-label">Bắt đầu làm bài (20 câu)</span>
+              <button class="btn-secondary" id="btn-chapter-all-subjects" type="button">
+                Mở trang 9 môn học
               </button>
             </div>
 
-            <div class="scoring-note">
-              <span class="scoring-pill">Thang điểm Đúng / Sai</span>
-              <span>1 ý: <strong>0.1đ</strong></span>
-              <span>2 ý: <strong>0.25đ</strong></span>
-              <span>3 ý: <strong>0.5đ</strong></span>
-              <span>4 ý: <strong>1.0đ</strong></span>
+            <div class="showcase-grid" id="home-subject-showcase">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Chapter 2: Live Weekly Planner Preview (Today & Tomorrow) -->
+        <div class="story-chapter chapter-planner" data-chapter="2" id="home-planner-chapter">
+          <div class="container planner-story-layout">
+            <div class="planner-story-copy">
+              <span class="section-kicker story-eyebrow">02 · NHỊP HỌC TẬP</span>
+              <h2 class="section-title story-heading">Lịch Tuần &amp; Nhiệm Vụ Hằng Ngày</h2>
+              <p class="section-desc story-lead">
+                Lên kế hoạch theo từng ngày hoặc đặt mục tiêu <strong>lặp lại hàng tuần</strong> (ví dụ Thứ 2 – Thứ 4 – Thứ 6). Mọi nhiệm vụ lặp tự động làm mới vào đầu tuần mỗi Thứ 2.
+              </p>
+
+              <div class="story-feature-list">
+                <div class="story-feature-item">
+                  <span class="feature-index">01</span>
+                  <div>
+                    <strong>Tự động đặt lại mỗi tuần</strong>
+                    <p>Ghi nhớ trạng thái hoàn thành theo mã tuần ISO — không mất lịch sử tuần cũ.</p>
+                  </div>
+                </div>
+                <div class="story-feature-item">
+                  <span class="feature-index">02</span>
+                  <div>
+                    <strong>Gắn thẻ 9 môn học</strong>
+                    <p>Nhìn nhanh hôm nay và ngày mai cần ôn môn nào với màu nhận diện riêng.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="story-actions story-cta-row">
+                <button class="btn-primary magnetic" id="btn-chapter-open-planner" type="button">
+                  Mở lịch cả tuần
+                </button>
+              </div>
+            </div>
+
+            <div class="today-studio-card home-today-card" id="home-today-card">
+              <!-- Rendered dynamically: real interactive Today & Tomorrow tasks + quick-add -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Chapter 3: Closing CTA -->
+        <div class="story-chapter chapter-closing" data-chapter="3" id="home-closing-chapter">
+          <div class="container closing-inner">
+            <span class="section-kicker story-eyebrow">03 · BẮT ĐẦU</span>
+            <h2 class="closing-title story-heading">Sẵn sàng cho kì thi</h2>
+            <p class="closing-desc story-lead">
+              Vào ngay bộ đề Tin học đầy đủ, chọn một trong 9 môn học để luyện tập hoặc mở lịch tuần để sắp xếp mục tiêu hôm nay.
+            </p>
+            <div class="closing-actions story-cta-row">
+              <button class="btn-primary btn-lg magnetic" id="btn-closing-tin" type="button">
+                <span id="btn-closing-tin-label">Vào Tin học (289 câu)</span>
+              </button>
+              <button class="btn-secondary btn-lg magnetic" id="btn-closing-subjects" type="button">
+                Mở 9 môn học
+              </button>
+              <button class="btn-ghost-sm btn-lg-ghost" id="btn-closing-planner" type="button">
+                Mở lịch tuần
+              </button>
             </div>
           </div>
         </div>
 
         <footer class="site-footer container">
-          <span>TIN 12 LAB, ôn tập cuối kì HKI</span>
-          <span>Dữ liệu tách từ đề cương ôn tập, lưu tiến độ trực tiếp trên trình duyệt</span>
+          <span>MTHONG STUDY · 9 Môn Lớp 12 &amp; Lịch Tuần</span>
+          <span>Dữ liệu và tiến độ được lưu cục bộ trên trình duyệt — có thể sao lưu JSON bất cứ lúc nào</span>
         </footer>
+      </section>
+
+      <!-- 9 SUBJECTS HUB VIEW -->
+      <section class="view" id="view-subjects" aria-label="Danh sách 9 môn học">
+        <div class="container subpage-shell" id="subjects-content">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- SINGLE SUBJECT WORKSPACE VIEW -->
+      <section class="view" id="view-subject" aria-label="Không gian môn học">
+        <div class="container subpage-shell" id="subject-workspace-content">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- WEEKLY PLANNER VIEW -->
+      <section class="view" id="view-planner" aria-label="Lịch tuần và nhiệm vụ">
+        <div class="container planner-shell" id="planner-content">
+          <!-- Rendered dynamically -->
+        </div>
       </section>
 
       <!-- QUIZ VIEW -->
@@ -222,6 +243,7 @@
             </button>
 
             <div class="quiz-meta">
+              <span class="quiz-subject-badge" id="quiz-subject-badge" hidden>Tin học</span>
               <span class="quiz-mode-badge" id="quiz-mode-badge">Luyện tập</span>
               <span class="quiz-title-text" id="quiz-session-title">Bài 1</span>
             </div>
@@ -253,7 +275,7 @@
               <div class="quiz-nav-bar">
                 <button class="btn-secondary" id="btn-prev-q" type="button">Câu trước</button>
                 <div class="shortcut-hint" aria-hidden="true">
-                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn, <kbd>Enter</kbd> tiếp
+                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn, <kbd>Enter</kbd> / <kbd>←</kbd> <kbd>→</kbd> chuyển câu
                 </div>
                 <button class="btn-primary" id="btn-next-q" type="button">Câu tiếp</button>
               </div>
@@ -305,6 +327,178 @@
       <div class="app-dialog-actions">
         <button class="btn-secondary" id="confirm-dialog-cancel" type="button">Hủy</button>
         <button class="btn-primary" id="confirm-dialog-ok" type="button">Xác nhận</button>
+      </div>
+    </dialog>
+
+    <!-- Backup Export / Import Dialog -->
+    <dialog class="app-dialog app-dialog-wide" id="backup-dialog" aria-labelledby="backup-dialog-title">
+      <div class="dialog-head">
+        <h3 class="app-dialog-title" id="backup-dialog-title">Sao lưu &amp; Khôi phục dữ liệu</h3>
+        <button class="dialog-close-btn" id="backup-dialog-close" type="button" aria-label="Đóng">×</button>
+      </div>
+      <p class="app-dialog-message">
+        Toàn bộ lịch tuần, câu hỏi tự thêm, danh sách câu sai và lịch sử làm bài được lưu trực tiếp trên trình duyệt này. Xuất file <code>.json</code> để chuyển sang thiết bị khác hoặc dự phòng an toàn.
+      </p>
+      <div class="backup-stats" id="backup-stats"></div>
+      <div class="backup-actions-grid">
+        <button class="btn-primary" id="btn-export-backup" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+          <span>Xuất file .json</span>
+        </button>
+        <label class="btn-secondary file-upload-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 21V9m0 0-4 4m4-4 4 4M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2" />
+          </svg>
+          <span>Nhập file .json</span>
+          <input type="file" id="input-import-backup" accept="application/json,.json" hidden />
+        </label>
+      </div>
+      <p class="dialog-status" id="backup-status" role="status" hidden></p>
+    </dialog>
+
+    <!-- Add Custom Question / Bulk JSON Import Dialog -->
+    <dialog class="app-dialog app-dialog-wide" id="add-question-dialog" aria-labelledby="add-question-dialog-title">
+      <div class="dialog-head">
+        <div>
+          <span class="section-kicker" id="add-q-subject-kicker">MÔN HỌC</span>
+          <h3 class="app-dialog-title" id="add-question-dialog-title">Thêm câu hỏi mới</h3>
+        </div>
+        <button class="dialog-close-btn" id="add-q-close" type="button" aria-label="Đóng">×</button>
+      </div>
+
+      <div class="dialog-tabs" role="tablist" aria-label="Cách thêm câu hỏi">
+        <button class="dialog-tab is-active" type="button" role="tab" aria-selected="true" data-aq-tab="single">
+          Thêm từng câu
+        </button>
+        <button class="dialog-tab" type="button" role="tab" aria-selected="false" data-aq-tab="bulk">
+          Nhập JSON hàng loạt
+        </button>
+      </div>
+
+      <div id="aq-panel-single" role="tabpanel">
+        <form id="add-question-form" class="studio-form">
+          <div class="form-row-2">
+            <label class="field">
+              <span>Chọn bài học</span>
+              <select id="aq-lesson-select" class="studio-input"></select>
+            </label>
+            <label class="field">
+              <span>Dạng câu hỏi</span>
+              <select id="aq-type-select" class="studio-input">
+                <option value="mcq">Trắc nghiệm 4 lựa chọn</option>
+                <option value="truefalse">Đúng / Sai (4 ý a–d)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-row-2" id="aq-new-lesson-row" hidden>
+            <label class="field">
+              <span>Mã bài mới (vd: Bài 4)</span>
+              <input type="text" id="aq-new-lesson-code" class="studio-input" placeholder="Bài 4" />
+            </label>
+            <label class="field">
+              <span>Tên bài mới</span>
+              <input type="text" id="aq-new-lesson-title" class="studio-input" placeholder="Nhập tên bài học" />
+            </label>
+          </div>
+
+          <div class="form-row-2" id="aq-level-row">
+            <label class="field">
+              <span>Mức độ</span>
+              <select id="aq-level-select" class="studio-input">
+                <option value="B">Biết</option>
+                <option value="H">Hiểu</option>
+                <option value="V">Vận dụng</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Đáp án đúng</span>
+              <select id="aq-answer-select" class="studio-input">
+                <option value="A">Đáp án A</option>
+                <option value="B">Đáp án B</option>
+                <option value="C">Đáp án C</option>
+                <option value="D">Đáp án D</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Nội dung câu hỏi</span>
+            <textarea id="aq-stem" class="studio-input" rows="3" placeholder="Nhập nội dung câu hỏi..." required></textarea>
+          </label>
+
+          <label class="field">
+            <span>Khối mã / công thức (tùy chọn)</span>
+            <textarea id="aq-code" class="studio-input mono-input" rows="2" placeholder="Ví dụ: &lt;table&gt;...&lt;/table&gt; hoặc công thức"></textarea>
+          </label>
+
+          <div id="aq-mcq-fields" class="studio-subgrid">
+            <label class="field"><span>Phương án A</span><input type="text" id="aq-opt-a" class="studio-input" placeholder="Nội dung đáp án A" /></label>
+            <label class="field"><span>Phương án B</span><input type="text" id="aq-opt-b" class="studio-input" placeholder="Nội dung đáp án B" /></label>
+            <label class="field"><span>Phương án C</span><input type="text" id="aq-opt-c" class="studio-input" placeholder="Nội dung đáp án C" /></label>
+            <label class="field"><span>Phương án D</span><input type="text" id="aq-opt-d" class="studio-input" placeholder="Nội dung đáp án D" /></label>
+            <label class="field field-full"><span>Giải thích ngắn (tùy chọn)</span><input type="text" id="aq-explanation" class="studio-input" placeholder="Lý do đáp án đúng..." /></label>
+          </div>
+
+          <div id="aq-tf-fields" class="studio-tf-editor" hidden>
+            <div class="tf-editor-row">
+              <span class="tf-editor-key">a)</span>
+              <input type="text" id="aq-tf-a-text" class="studio-input" placeholder="Phát biểu a..." />
+              <select id="aq-tf-a-ans" class="studio-input tf-ans-sel"><option value="true">Đúng</option><option value="false">Sai</option></select>
+            </div>
+            <div class="tf-editor-row">
+              <span class="tf-editor-key">b)</span>
+              <input type="text" id="aq-tf-b-text" class="studio-input" placeholder="Phát biểu b..." />
+              <select id="aq-tf-b-ans" class="studio-input tf-ans-sel"><option value="true">Đúng</option><option value="false">Sai</option></select>
+            </div>
+            <div class="tf-editor-row">
+              <span class="tf-editor-key">c)</span>
+              <input type="text" id="aq-tf-c-text" class="studio-input" placeholder="Phát biểu c..." />
+              <select id="aq-tf-c-ans" class="studio-input tf-ans-sel"><option value="true">Đúng</option><option value="false">Sai</option></select>
+            </div>
+            <div class="tf-editor-row">
+              <span class="tf-editor-key">d)</span>
+              <input type="text" id="aq-tf-d-text" class="studio-input" placeholder="Phát biểu d..." />
+              <select id="aq-tf-d-ans" class="studio-input tf-ans-sel"><option value="true">Đúng</option><option value="false">Sai</option></select>
+            </div>
+          </div>
+
+          <p class="dialog-status" id="aq-single-status" role="status" hidden></p>
+
+          <div class="app-dialog-actions">
+            <button class="btn-secondary" type="button" id="aq-cancel-btn">Hủy</button>
+            <button class="btn-primary" type="submit">Lưu câu hỏi</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="aq-panel-bulk" role="tabpanel" hidden>
+        <p class="app-dialog-message" style="margin-bottom:12px">
+          Dán mảng JSON câu hỏi theo mẫu chuẩn (tự động gắn vào môn hiện tại nếu chưa có <code>subjectId</code>).
+        </p>
+        <label class="field">
+          <span>JSON danh sách câu hỏi</span>
+          <textarea
+            id="aq-bulk-json"
+            class="studio-input mono-input"
+            rows="8"
+            placeholder='[{"lessonCode":"Bài 1","lessonTitle":"Tên bài","type":"mcq","level":"B","question":"Câu hỏi...","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"answer":"A"}]'
+          ></textarea>
+        </label>
+        <div class="bulk-tools-row">
+          <label class="btn-ghost-sm file-upload-btn">
+            <span>Chọn file .json</span>
+            <input type="file" id="aq-bulk-file" accept="application/json,.json" hidden />
+          </label>
+          <span class="bulk-hint">Hỗ trợ cả trắc nghiệm (<code>mcq</code>) và đúng/sai (<code>truefalse</code>).</span>
+        </div>
+        <p class="dialog-status" id="aq-bulk-status" role="status" hidden></p>
+        <div class="app-dialog-actions">
+          <button class="btn-secondary" type="button" id="aq-bulk-cancel">Đóng</button>
+          <button class="btn-primary" type="button" id="aq-bulk-import-btn">Nhập câu hỏi</button>
+        </div>
       </div>
     </dialog>
 

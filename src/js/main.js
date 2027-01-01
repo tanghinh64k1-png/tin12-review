@@ -1,5 +1,12 @@
 import '../styles/main.css';
-import data from '../data/questions.json';
+import {
+  SUBJECTS,
+  getSubjectById,
+  getAllQuestions,
+  getQuestionsForSubject,
+  getLessonsForSubject,
+  getSubjectSummary,
+} from '../data/subjects.js';
 import {
   getWrongIds,
   recordQuestionOutcome,
@@ -12,7 +19,29 @@ import {
   getPrefs,
   savePrefs,
   formatTimeAgo,
+  getCustomQuestions,
+  addCustomQuestion,
+  importCustomQuestions,
+  deleteCustomQuestion,
+  getTasks,
+  addTask,
+  updateTask,
+  deleteTask,
+  exportAllData,
+  importAllData,
 } from './storage.js';
+import {
+  DAY_META,
+  formatDateKey,
+  getWeekKey,
+  getCurrentWeekDays,
+  getTodayDate,
+  getTomorrowDate,
+  isTaskCompletedOnDate,
+  toggleTaskOnDate,
+  getTasksForDate,
+  createTaskObject,
+} from './planner.js';
 import {
   getFilteredQuestions,
   createQuizSession,
@@ -28,21 +57,25 @@ import {
   scrollToSelector,
   refreshScrollTrigger,
   animateHeroEntrance,
-  animateLessonCards,
+  animateStoryChapters,
   animateViewSwap,
   animateQuestionCard,
   initCustomCursor,
   bindMagneticButtons,
 } from './effects.js';
 
-const { lessons, questions } = data;
-const questionsById = new Map(questions.map((q) => [q.id, q]));
+// ===== MUTABLE APP DATA =====
+let customQuestions = getCustomQuestions();
+let allQuestions = getAllQuestions(customQuestions);
+let questionsById = new Map(allQuestions.map((q) => [q.id, q]));
 
 const prefs = getPrefs();
 
 const state = {
-  view: 'home', // 'home' | 'quiz' | 'results' | 'mistakes' | 'history'
-  selectedLessonIds: new Set(lessons.map((l) => l.id)),
+  view: 'home', // 'home' | 'subjects' | 'subject' | 'planner' | 'mistakes' | 'history' | 'quiz' | 'results'
+  activeSubjectId: 'tin-hoc',
+  subjectsFilter: 'all', // 'all' | 'full' | 'wrong'
+  selectedLessonIdsBySubject: {}, // { [subjectId]: Set<lessonId> }
   composer: {
     mode: 'practice',
     type: 'all',
@@ -51,15 +84,41 @@ const state = {
     shuffleQuestions: prefs.shuffleQuestions ?? true,
     shuffleOptions: prefs.shuffleOptions ?? true,
   },
+  homeTodayTab: 'today', // 'today' | 'tomorrow'
+  plannerFormOpen: true,
+  plannerMode: 'date', // 'date' | 'recurring'
+  plannerRecurringDays: new Set([1, 3, 5]), // T2-T4-T6 default
+  plannerMobileDayKey: formatDateKey(getTodayDate()),
+  mistakesSubjectFilter: 'all', // 'all' | subjectId
   session: null,
   lastResult: null,
   reviewFilter: 'all', // 'all' | 'wrong'
   timerId: null,
+  activeChapter: 0,
 };
 
 let heroScene = null;
 
 // ===== HELPERS =====
+function refreshQuestionBank() {
+  customQuestions = getCustomQuestions();
+  allQuestions = getAllQuestions(customQuestions);
+  questionsById = new Map(allQuestions.map((q) => [q.id, q]));
+}
+
+function getSelectedLessonSet(subjectId) {
+  const lessons = getLessonsForSubject(subjectId, customQuestions);
+  if (!state.selectedLessonIdsBySubject[subjectId]) {
+    state.selectedLessonIdsBySubject[subjectId] = new Set(lessons.map((l) => l.id));
+  } else {
+    const validIds = new Set(lessons.map((l) => l.id));
+    for (const id of [...state.selectedLessonIdsBySubject[subjectId]]) {
+      if (!validIds.has(id)) state.selectedLessonIdsBySubject[subjectId].delete(id);
+    }
+  }
+  return state.selectedLessonIdsBySubject[subjectId];
+}
+
 function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -78,6 +137,33 @@ function isCodeLikeOption(text = '') {
   return t.includes('\n') || (/^<[^>]+>/.test(t) && t.length > 10) || /\{[^}]*:[^}]*\}/.test(t);
 }
 
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || '#2dd4bf').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return `rgba(45, 212, 191, ${alpha})`;
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getContrastInk(hex) {
+  const clean = String(hex || '#2dd4bf').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return '#041311';
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.58 ? '#09090b' : '#f8fafc';
+}
+
+function subjectStyleVars(accent) {
+  return `--subject-accent:${accent};--subject-accent-soft:${hexToRgba(accent, 0.15)};--subject-accent-border:${hexToRgba(accent, 0.45)};--subject-accent-ink:${getContrastInk(accent)};`;
+}
+
 function showToast(message) {
   const stack = document.getElementById('toast-stack');
   if (!stack) return;
@@ -85,7 +171,7 @@ function showToast(message) {
   el.className = 'toast';
   el.textContent = message;
   stack.appendChild(el);
-  setTimeout(() => el.remove(), 2800);
+  setTimeout(() => el.remove(), 3000);
 }
 
 function levelLabel(level) {
@@ -95,7 +181,14 @@ function levelLabel(level) {
   return 'Hỗn hợp';
 }
 
-// Accessible native <dialog> confirmation (replaces window.confirm)
+function getCheckSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+}
+
+function getTrashSvg() {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg>`;
+}
+
 function askConfirm({ title = 'Xác nhận', message = '', confirmLabel = 'Xác nhận', cancelLabel = 'Hủy', danger = false }) {
   const dialog = document.getElementById('confirm-dialog');
   if (!dialog || typeof dialog.showModal !== 'function') {
@@ -129,15 +222,21 @@ function askConfirm({ title = 'Xác nhận', message = '', confirmLabel = 'Xác 
   });
 }
 
+function setDocumentAccent(hex = '#2dd4bf') {
+  const root = document.documentElement;
+  root.style.setProperty('--accent', hex);
+  root.style.setProperty('--accent-soft', hexToRgba(hex, 0.14));
+  root.style.setProperty('--accent-border', hexToRgba(hex, 0.42));
+  root.style.setProperty('--accent-ink', getContrastInk(hex));
+}
+
 function updateBadges() {
   const wrongCount = getWrongIds().filter((id) => questionsById.has(id)).length;
   const navBadge = document.getElementById('nav-wrong-count');
-  const heroWrong = document.getElementById('hero-wrong-count');
   if (navBadge) {
     navBadge.textContent = String(wrongCount);
     navBadge.classList.toggle('is-zero', wrongCount === 0);
   }
-  if (heroWrong) heroWrong.textContent = String(wrongCount);
 }
 
 function stopTimer() {
@@ -178,15 +277,31 @@ function startTimer() {
   }, 1000);
 }
 
-// ===== VIEW ROUTER (with URL hash & working Back button) =====
-function switchView(nextView, { pushHash = true } = {}) {
+// ===== HASH ROUTING & VIEW CONTROLLER =====
+function parseHash() {
+  const raw = window.location.hash.replace(/^#/, '').trim();
+  if (!raw || raw === 'home') return { view: 'home', subjectId: null };
+  if (raw.startsWith('subject/')) {
+    const id = raw.slice('subject/'.length).trim();
+    const subject = getSubjectById(id);
+    if (subject) return { view: 'subject', subjectId: subject.id };
+    return { view: 'subjects', subjectId: null };
+  }
+  const valid = ['subjects', 'planner', 'mistakes', 'history', 'quiz', 'results'];
+  if (valid.includes(raw)) return { view: raw, subjectId: null };
+  return { view: 'home', subjectId: null };
+}
+
+function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
+  if (nextView === 'subject') {
+    const resolved = getSubjectById(subjectId || state.activeSubjectId) || SUBJECTS[0];
+    state.activeSubjectId = resolved.id;
+  }
   state.view = nextView;
 
-  if (pushHash) {
-    const nextHash = `#${nextView}`;
-    if (window.location.hash !== nextHash) {
-      history.pushState({ view: nextView }, '', nextHash);
-    }
+  const nextHash = nextView === 'subject' ? `#subject/${state.activeSubjectId}` : `#${nextView}`;
+  if (pushHash && window.location.hash !== nextHash) {
+    history.pushState({ view: nextView, subjectId: state.activeSubjectId }, '', nextHash);
   }
 
   document.querySelectorAll('.view').forEach((v) => v.classList.remove('is-active'));
@@ -196,142 +311,446 @@ function switchView(nextView, { pushHash = true } = {}) {
     animateViewSwap(target);
   }
 
+  // Highlight nav pill (both `subjects` and `subject` keep `9 Môn học` active)
+  const navKey = nextView === 'subject' ? 'subjects' : nextView;
   document.querySelectorAll('.nav-btn').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.nav === nextView);
+    btn.classList.toggle('is-active', btn.dataset.nav === navKey);
   });
 
   const canvas = document.getElementById('hero-canvas');
   if (nextView === 'home') {
+    setDocumentAccent('#2dd4bf');
     canvas?.classList.remove('is-hidden');
     heroScene?.resume();
-    renderLessonGrid();
-    updateComposerSummary();
+    heroScene?.setAccent('#2dd4bf', 0);
+    renderHomeView();
+    animateStoryChapters(onChapterChange);
     refreshScrollTrigger();
   } else {
     canvas?.classList.add('is-hidden');
     heroScene?.pause();
+    if (nextView === 'subject') {
+      const subject = getSubjectById(state.activeSubjectId);
+      setDocumentAccent(subject?.accent || '#2dd4bf');
+    } else if (nextView === 'quiz' && state.session?.subjectId) {
+      const subject = getSubjectById(state.session.subjectId);
+      setDocumentAccent(subject?.accent || '#2dd4bf');
+    } else {
+      setDocumentAccent('#2dd4bf');
+    }
   }
 
+  if (nextView === 'subjects') renderSubjectsHubView();
+  if (nextView === 'subject') renderSubjectWorkspaceView();
+  if (nextView === 'planner') renderPlannerView();
   if (nextView === 'mistakes') renderMistakesView();
   if (nextView === 'history') renderHistoryView();
 
   updateBadges();
+  bindMagneticButtons();
   scrollToTop(true);
 }
 
 function handleHashChange() {
-  const raw = window.location.hash.replace('#', '').trim();
-  const valid = ['home', 'mistakes', 'history', 'quiz', 'results'];
-  const target = valid.includes(raw) ? raw : 'home';
+  const { view, subjectId } = parseHash();
 
-  if (target === 'quiz' && !state.session) {
+  if (view === 'quiz' && !state.session) {
     switchView('home', { pushHash: false });
     history.replaceState({ view: 'home' }, '', '#home');
     return;
   }
-  if (target === 'results' && !state.lastResult) {
+  if (view === 'results' && !state.lastResult) {
     switchView('home', { pushHash: false });
     history.replaceState({ view: 'home' }, '', '#home');
     return;
   }
 
-  if (state.view === 'quiz' && target !== 'quiz' && state.session && !state.session.isSubmitted) {
+  if (state.view === 'quiz' && view !== 'quiz' && state.session && !state.session.isSubmitted) {
     stopTimer();
   }
-  switchView(target, { pushHash: false });
+  switchView(view, { subjectId, pushHash: false });
 }
 
-// ===== HOME: HERO STATS, LESSON GRID, COMPOSER =====
-function renderHeroStats() {
-  const mcqTotal = questions.filter((q) => q.type === 'mcq').length;
-  const tfTotal = questions.filter((q) => q.type === 'truefalse').length;
-  const firstLesson = lessons[0]?.code || 'Bài 1';
-  const lastLesson = lessons[lessons.length - 1]?.code || 'Bài 13';
-
-  document.getElementById('hero-total-questions').textContent = String(questions.length);
-  document.getElementById('hero-lesson-range').textContent = `${firstLesson} đến ${lastLesson}`;
-  document.getElementById('stat-total-lessons').textContent = String(lessons.length);
-  document.getElementById('stat-total-mcq').textContent = String(mcqTotal);
-  document.getElementById('stat-total-tf').textContent = String(tfTotal);
+function onChapterChange(chapterIdx) {
+  state.activeChapter = chapterIdx;
+  document.querySelectorAll('.chapter-dot').forEach((dot) => {
+    dot.classList.toggle('is-active', Number(dot.dataset.chDot) === chapterIdx);
+  });
+  heroScene?.setChapter(chapterIdx);
 }
 
-function renderLessonGrid() {
-  const grid = document.getElementById('lesson-grid');
-  if (!grid) return;
+// ===== HOME VIEW (4-Chapter Cinematic Storytelling) =====
+function renderHomeStats() {
+  const tinSummary = getSubjectSummary('tin-hoc', customQuestions);
+  const tasks = getTasks();
+  const todayDate = getTodayDate();
+  const todayTasks = getTasksForDate(tasks, todayDate);
+  const todayDone = todayTasks.filter((t) => isTaskCompletedOnDate(t, todayDate)).length;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+
+  setText('hero-total-subjects', SUBJECTS.length);
+  setText('hero-total-questions', allQuestions.length);
+  setText('hero-tin-count', tinSummary.totalCount);
+  setText('stat-home-subjects', SUBJECTS.length);
+  setText('stat-home-questions', allQuestions.length);
+  setText('stat-home-tasks', `${todayDone}/${todayTasks.length}`);
+  setText('btn-closing-tin-label', `Vào Tin học (${tinSummary.totalCount} câu)`);
+}
+
+function renderHomeSubjectShowcase() {
+  const container = document.getElementById('home-subject-showcase');
+  if (!container) return;
+
+  container.innerHTML = SUBJECTS.map((subject, idx) => {
+    const sum = getSubjectSummary(subject.id, customQuestions);
+    const num = String(idx + 1).padStart(2, '0');
+    return `
+      <button
+        type="button"
+        class="showcase-card subject-showcase-card"
+        style="--card-accent:${subject.accent}"
+        data-open-subject="${subject.id}"
+        data-accent="${subject.accent}"
+        data-shape-index="${subject.shapeIndex}"
+      >
+        <div class="showcase-card-top">
+          <span class="showcase-num">${num}</span>
+          <span class="showcase-badge ${subject.hasFullBank ? 'is-full' : ''}">
+            ${subject.hasFullBank ? 'Ngân hàng đầy đủ' : 'Bộ đề khởi đầu'}
+          </span>
+        </div>
+
+        <div>
+          <h3 class="showcase-name">${escapeHtml(subject.name)}</h3>
+          <p class="showcase-tagline">${escapeHtml(subject.tagline)}</p>
+        </div>
+
+        <div class="showcase-foot">
+          <span>${sum.lessonCount} bài · ${sum.totalCount} câu</span>
+          <span class="showcase-enter">Mở môn →</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  container.querySelectorAll('.showcase-card').forEach((card) => {
+    const accent = card.dataset.accent;
+    const shapeIndex = Number(card.dataset.shapeIndex) || 0;
+    const activateAccent = () => heroScene?.setAccent(accent, shapeIndex);
+    card.addEventListener('mouseenter', activateAccent);
+    card.addEventListener('focus', activateAccent);
+    card.addEventListener('click', () => {
+      switchView('subject', { subjectId: card.dataset.openSubject });
+    });
+  });
+}
+
+function renderHomeTodayCard() {
+  const container = document.getElementById('home-today-card');
+  if (!container) return;
+
+  const tasks = getTasks();
+  const todayDate = getTodayDate();
+  const tomorrowDate = getTomorrowDate();
+  const isTodayTab = state.homeTodayTab === 'today';
+  const activeDate = isTodayTab ? todayDate : tomorrowDate;
+  const activeKey = formatDateKey(activeDate);
+  const dd = String(activeDate.getDate()).padStart(2, '0');
+  const mm = String(activeDate.getMonth() + 1).padStart(2, '0');
+
+  const todayTasks = getTasksForDate(tasks, todayDate);
+  const tomorrowTasks = getTasksForDate(tasks, tomorrowDate);
+  const list = isTodayTab ? todayTasks : tomorrowTasks;
+  const doneCount = list.filter((t) => isTaskCompletedOnDate(t, activeDate)).length;
+  const ratio = list.length ? doneCount / list.length : 0;
+
+  container.innerHTML = `
+    <div class="today-card-head">
+      <div>
+        <h3>${isTodayTab ? 'Hôm nay' : 'Ngày mai'} · ${dd}/${mm}</h3>
+      </div>
+      <span class="today-card-meta">${doneCount}/${list.length} hoàn thành</span>
+    </div>
+
+    <div class="progress-track" style="margin-bottom:14px">
+      <div class="progress-fill" style="--progress:${ratio}"></div>
+    </div>
+
+    <div class="today-tabs" role="tablist" aria-label="Xem nhiệm vụ hôm nay hoặc ngày mai">
+      <button type="button" class="today-tab ${isTodayTab ? 'is-active' : ''}" data-htab="today" role="tab" aria-selected="${isTodayTab}">
+        Hôm nay (${todayTasks.length})
+      </button>
+      <button type="button" class="today-tab ${!isTodayTab ? 'is-active' : ''}" data-htab="tomorrow" role="tab" aria-selected="${!isTodayTab}">
+        Ngày mai (${tomorrowTasks.length})
+      </button>
+    </div>
+
+    <div class="mini-task-list">
+      ${
+        list.length
+          ? list
+              .map((task) => {
+                const done = isTaskCompletedOnDate(task, activeDate);
+                const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+                return `
+                  <div class="task-item ${done ? 'is-done' : ''}">
+                    <button
+                      type="button"
+                      class="task-check"
+                      data-home-toggle-task="${escapeHtml(task.id)}"
+                      data-date-key="${activeKey}"
+                      aria-label="${done ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}: ${escapeHtml(task.title)}"
+                    >
+                      ${done ? getCheckSvg() : ''}
+                    </button>
+                    <div class="task-body">
+                      <div class="task-title">${escapeHtml(task.title)}</div>
+                      <div class="task-tags">
+                        <span class="task-chip" style="--chip-color:${subj ? subj.accent : '#9aa2b4'}">
+                          <span class="task-chip-dot" aria-hidden="true"></span>
+                          ${escapeHtml(subj ? subj.shortName : 'Chung')}
+                        </span>
+                        ${task.recurring ? '<span class="task-chip is-recurring">Lặp hàng tuần</span>' : ''}
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')
+          : `<div class="mini-task-empty">Chưa có nhiệm vụ cho ${isTodayTab ? 'hôm nay' : 'ngày mai'}. Thêm nhanh bên dưới.</div>`
+      }
+    </div>
+
+    <form class="quick-add-form" id="home-quick-task-form">
+      <div class="quick-add-row">
+        <input
+          type="text"
+          id="home-quick-task-title"
+          class="studio-input"
+          placeholder="Thêm nhanh việc cần làm (${isTodayTab ? 'Hôm nay' : 'Ngày mai'})..."
+          required
+        />
+        <button type="submit" class="btn-primary">Thêm</button>
+      </div>
+      <div class="quick-add-row">
+        <select id="home-quick-task-subject" class="studio-input" aria-label="Chọn môn học">
+          <option value="">Chung (không gắn môn)</option>
+          ${SUBJECTS.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+        </select>
+      </div>
+    </form>
+  `;
+
+  container.querySelectorAll('[data-htab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.homeTodayTab = btn.dataset.htab;
+      renderHomeTodayCard();
+    });
+  });
+
+  container.querySelectorAll('[data-home-toggle-task]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.homeToggleTask;
+      const tasksNow = getTasks();
+      const target = tasksNow.find((t) => t.id === id);
+      if (!target) return;
+      const updated = toggleTaskOnDate(target, activeDate);
+      updateTask(id, { completions: updated.completions });
+      renderHomeTodayCard();
+      renderHomeStats();
+    });
+  });
+
+  document.getElementById('home-quick-task-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const titleEl = document.getElementById('home-quick-task-title');
+    const subjEl = document.getElementById('home-quick-task-subject');
+    const title = titleEl?.value.trim();
+    if (!title) return;
+    const newTask = createTaskObject({
+      title,
+      subjectId: subjEl?.value || null,
+      recurring: false,
+      date: activeKey,
+    });
+    addTask(newTask);
+    renderHomeTodayCard();
+    renderHomeStats();
+    showToast(`Đã thêm vào ${isTodayTab ? 'Hôm nay' : 'Ngày mai'}.`);
+  });
+}
+
+function renderHomeView() {
+  renderHomeStats();
+  renderHomeSubjectShowcase();
+  renderHomeTodayCard();
+}
+
+// ===== 9 SUBJECTS HUB VIEW =====
+function renderSubjectsHubView() {
+  const container = document.getElementById('subjects-content');
+  if (!container) return;
+
   const stats = getLessonStats();
   const wrongSet = new Set(getWrongIds());
+  const totalWrong = allQuestions.filter((q) => wrongSet.has(q.id)).length;
+  const totalLessons = SUBJECTS.reduce((acc, s) => acc + getSubjectSummary(s.id, customQuestions).lessonCount, 0);
 
-  grid.innerHTML = lessons
-    .map((l) => {
-      const selected = state.selectedLessonIds.has(l.id);
-      const st = stats[l.id];
-      const bestPct = st ? st.bestPercent : 0;
-      const ratio = Math.max(0, Math.min(1, bestPct / 100));
-      const wrongCount = questions.filter((q) => q.lessonId === l.id && wrongSet.has(q.id)).length;
-      const numLabel = String(l.number).padStart(2, '0');
+  const enriched = SUBJECTS.map((subject, idx) => {
+    const lessons = getLessonsForSubject(subject.id, customQuestions);
+    const qs = getQuestionsForSubject(subject.id, customQuestions);
+    const sum = getSubjectSummary(subject.id, customQuestions);
+    const wrongCount = qs.filter((q) => wrongSet.has(q.id)).length;
+    const customCount = customQuestions.filter((q) => q.subjectId === subject.id).length;
+    const practicedLessons = lessons.filter((l) => stats[l.id]).length;
+    const avgBest = lessons.length
+      ? Math.round(lessons.reduce((a, l) => a + (stats[l.id]?.bestPercent || 0), 0) / lessons.length)
+      : 0;
+    return {
+      subject,
+      idx,
+      sum,
+      wrongCount,
+      customCount,
+      practicedLessons,
+      avgBest,
+    };
+  });
 
-      return `
-        <article class="lesson-card ${selected ? 'is-selected' : ''}" data-lesson-id="${l.id}">
-          <div class="lesson-card-top">
-            <span class="lesson-num">${numLabel}</span>
-            <button class="lesson-select-toggle" type="button" data-action="toggle" data-lesson-id="${l.id}" aria-pressed="${selected}">
-              ${selected ? 'Đã chọn ghép đề' : 'Chọn ghép đề'}
-            </button>
-          </div>
+  const filtered = enriched.filter((item) => {
+    if (state.subjectsFilter === 'full') return item.subject.hasFullBank;
+    if (state.subjectsFilter === 'wrong') return item.wrongCount > 0;
+    return true;
+  });
 
-          <div class="lesson-body">
-            <div class="lesson-code">${escapeHtml(l.code)}</div>
-            <h3 class="lesson-title">${escapeHtml(l.title)}</h3>
-            <div class="lesson-counts">
-              <span>${l.mcqCount} trắc nghiệm, ${l.tfCount} đúng/sai</span>
-              ${wrongCount > 0 ? `<span class="count-tag tag-wrong">${wrongCount} câu sai</span>` : ''}
-            </div>
-            <div class="lesson-progress">
-              <div class="progress-meta">
-                <span>${st ? `Cao nhất: ${bestPct}% (${st.sessions} lượt)` : 'Chưa luyện tập'}</span>
-                <span>${bestPct}%</span>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" style="--progress:${ratio}"></div>
-              </div>
-            </div>
-          </div>
+  container.innerHTML = `
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">TRUNG TÂM 9 MÔN LỚP 12</span>
+        <h2 class="section-title">9 Môn học</h2>
+        <p class="section-desc">
+          Chọn một môn học để vào không gian ôn luyện theo bài, ghép đề thi thử THPT 2025 hoặc tự thêm câu hỏi của riêng bạn.
+        </p>
+      </div>
+      <div class="section-tools">
+        <button class="btn-secondary" id="btn-hub-to-planner" type="button">Mở lịch tuần</button>
+      </div>
+    </div>
 
-          <div class="lesson-card-actions">
-            <button class="btn-lesson-start" type="button" data-action="practice-lesson" data-lesson-id="${l.id}">
-              Luyện bài này
-            </button>
-            <button class="btn-lesson-exam" type="button" data-action="exam-lesson" data-lesson-id="${l.id}">
-              Thi thử
-            </button>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
+    <div class="subjects-overview-strip">
+      <div class="stat-pill"><strong>${SUBJECTS.length}</strong><span>Môn học</span></div>
+      <div class="stat-pill"><strong>${allQuestions.length}</strong><span>Tổng câu hỏi</span></div>
+      <div class="stat-pill"><strong>${totalLessons}</strong><span>Bài / Chương</span></div>
+      <div class="stat-pill"><strong>${totalWrong}</strong><span>Câu cần ôn lại</span></div>
+    </div>
+
+    <div class="filter-bar" role="group" aria-label="Lọc môn học">
+      <button type="button" class="chip-btn ${state.subjectsFilter === 'all' ? 'is-active' : ''}" data-sfilter="all">Tất cả (9)</button>
+      <button type="button" class="chip-btn ${state.subjectsFilter === 'full' ? 'is-active' : ''}" data-sfilter="full">Ngân hàng đầy đủ</button>
+      <button type="button" class="chip-btn ${state.subjectsFilter === 'wrong' ? 'is-active' : ''}" data-sfilter="wrong">Có câu sai (${enriched.filter((e) => e.wrongCount > 0).length})</button>
+    </div>
+
+    ${
+      filtered.length
+        ? `<div class="hub-grid">
+            ${filtered
+              .map(
+                ({ subject, idx, sum, wrongCount, customCount, avgBest }) => `
+                <button
+                  type="button"
+                  class="subject-hub-card"
+                  style="--card-accent:${subject.accent}"
+                  data-hub-open="${subject.id}"
+                >
+                  <div>
+                    <div class="subject-hub-head">
+                      <span class="subject-accent-bar" aria-hidden="true"></span>
+                      <span class="showcase-num">${String(idx + 1).padStart(2, '0')}</span>
+                    </div>
+                    <h3 class="subject-hub-title" style="margin-top:16px">${escapeHtml(subject.name)}</h3>
+                    <p class="subject-hub-tagline">${escapeHtml(subject.tagline)}</p>
+                    <div class="subject-hub-meta">
+                      <span class="count-tag">${sum.lessonCount} bài</span>
+                      <span class="count-tag">${sum.mcqCount} trắc nghiệm</span>
+                      <span class="count-tag">${sum.tfCount} đúng/sai</span>
+                      ${subject.hasFullBank ? `<span class="count-tag tag-custom" style="color:${subject.accent};background:${hexToRgba(subject.accent, 0.14)};border-color:${hexToRgba(subject.accent, 0.42)}">Đầy đủ</span>` : ''}
+                      ${customCount > 0 ? `<span class="count-tag">+${customCount} tự thêm</span>` : ''}
+                      ${wrongCount > 0 ? `<span class="count-tag tag-wrong">${wrongCount} câu sai</span>` : ''}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="progress-meta">
+                      <span>Tiến độ trung bình</span>
+                      <span>${avgBest}%</span>
+                    </div>
+                    <div class="progress-track">
+                      <div class="progress-fill" style="--progress:${avgBest / 100};background:${subject.accent}"></div>
+                    </div>
+                  </div>
+                </button>
+              `
+              )
+              .join('')}
+          </div>`
+        : `<div class="empty-state"><h3>Không có môn nào khớp bộ lọc</h3><p>Hãy chuyển về “Tất cả (9)” để xem toàn bộ danh sách môn học.</p><button class="btn-primary" id="btn-hub-reset-filter" type="button">Xem tất cả</button></div>`
+    }
+  `;
+
+  document.getElementById('btn-hub-to-planner')?.addEventListener('click', () => switchView('planner'));
+  document.getElementById('btn-hub-reset-filter')?.addEventListener('click', () => {
+    state.subjectsFilter = 'all';
+    renderSubjectsHubView();
+  });
+
+  container.querySelectorAll('[data-sfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.subjectsFilter = btn.dataset.sfilter;
+      renderSubjectsHubView();
+    });
+  });
+
+  container.querySelectorAll('[data-hub-open]').forEach((card) => {
+    card.addEventListener('click', () => {
+      switchView('subject', { subjectId: card.dataset.hubOpen });
+    });
+  });
 }
 
-function updateComposerSummary() {
-  const selIds = [...state.selectedLessonIds];
+// ===== SINGLE SUBJECT WORKSPACE VIEW =====
+function renderSubjectWorkspaceView() {
+  const container = document.getElementById('subject-workspace-content');
+  if (!container) return;
+
+  const subject = getSubjectById(state.activeSubjectId) || SUBJECTS[0];
+  const lessons = getLessonsForSubject(subject.id, customQuestions);
+  const subjectQuestions = getQuestionsForSubject(subject.id, customQuestions);
+  const subjectCustom = customQuestions.filter((q) => q.subjectId === subject.id);
+  const sum = getSubjectSummary(subject.id, customQuestions);
+  const stats = getLessonStats();
+  const wrongSet = new Set(getWrongIds());
+  const subjectWrongCount = subjectQuestions.filter((q) => wrongSet.has(q.id)).length;
+  const selectedSet = getSelectedLessonSet(subject.id);
+
+  const selIds = [...selectedSet];
   const pool =
     selIds.length === 0
       ? []
-      : getFilteredQuestions(questions, {
+      : getFilteredQuestions(subjectQuestions, {
+          subjectId: subject.id,
           lessonIds: selIds,
           type: state.composer.type,
           level: state.composer.level,
         });
 
-  const summary = document.getElementById('composer-selected-summary');
-  const startBtn = document.getElementById('btn-start-custom');
-  const startLabel = document.getElementById('btn-start-label');
-
-  if (selIds.length === 0) {
-    summary.innerHTML = 'Chưa chọn bài nào. Hãy tích chọn ít nhất 1 bài phía trên.';
-    startBtn.disabled = true;
-    startLabel.textContent = 'Chọn ít nhất 1 bài';
-    return;
-  }
+  const desired =
+    state.composer.count === 'all'
+      ? pool.length
+      : Math.min(pool.length, parseInt(state.composer.count, 10));
 
   const labelLessons =
     selIds.length === lessons.length
@@ -343,20 +762,638 @@ function updateComposerSummary() {
             .join(', ')
         : `${selIds.length} bài đã chọn`;
 
-  const desired =
-    state.composer.count === 'all' ? pool.length : Math.min(pool.length, parseInt(state.composer.count, 10));
+  container.innerHTML = `
+    <div class="subject-workspace" style="${subjectStyleVars(subject.accent)}">
+      <div class="workspace-topbar">
+        <button class="btn-ghost-sm" id="btn-ws-back-subjects" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+          <span>Tất cả 9 môn</span>
+        </button>
 
-  summary.innerHTML = `Đang chọn: <strong>${escapeHtml(labelLessons)}</strong> (${pool.length} câu phù hợp)`;
-  startBtn.disabled = desired === 0;
-  startLabel.textContent =
-    desired === 0
-      ? 'Không có câu phù hợp'
-      : `${state.composer.mode === 'exam' ? 'Bắt đầu thi thử' : 'Bắt đầu luyện tập'} (${desired} câu)`;
+        <div class="workspace-actions">
+          <button class="btn-secondary" id="btn-ws-add-q" type="button">+ Thêm câu hỏi</button>
+          ${subjectWrongCount > 0 ? `<button class="btn-secondary" id="btn-ws-wrong" type="button">Ôn câu sai (${subjectWrongCount})</button>` : ''}
+          <button class="btn-primary" id="btn-ws-quick-exam" type="button">Thi thử nhanh</button>
+        </div>
+      </div>
+
+      <div class="workspace-hero">
+        <div>
+          <span class="section-kicker">${subject.hasFullBank ? 'NGÂN HÀNG ĐẦY ĐỦ' : 'BỘ ĐỀ KHỞI ĐẦU'} · LỚP 12 HKI</span>
+          <h2 class="workspace-title">${escapeHtml(subject.name)}</h2>
+          <p class="section-desc">${escapeHtml(subject.tagline)}</p>
+          <div class="workspace-stats-row">
+            <span class="count-tag">${sum.lessonCount} bài học</span>
+            <span class="count-tag">${sum.mcqCount} trắc nghiệm</span>
+            <span class="count-tag">${sum.tfCount} đúng/sai</span>
+            ${subjectCustom.length > 0 ? `<span class="count-tag tag-custom">${subjectCustom.length} câu tự thêm</span>` : ''}
+            ${subjectWrongCount > 0 ? `<span class="count-tag tag-wrong">${subjectWrongCount} câu sai</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-bottom:20px">
+        <div>
+          <h3 class="composer-title" style="font-size:1.4rem">Bài học / Chuyên đề</h3>
+          <p class="section-desc">Bấm “Luyện bài này” để ôn ngay hoặc chọn nhiều bài để ghép đề bên dưới.</p>
+        </div>
+        <div class="section-tools">
+          <button class="chip-btn" id="btn-ws-select-all" type="button">Chọn tất cả</button>
+          <button class="chip-btn" id="btn-ws-clear-all" type="button">Bỏ chọn</button>
+        </div>
+      </div>
+
+      <div class="lesson-grid" id="ws-lesson-grid">
+        ${lessons
+          .map((l) => {
+            const selected = selectedSet.has(l.id);
+            const st = stats[l.id];
+            const bestPct = st ? st.bestPercent : 0;
+            const wrongCount = subjectQuestions.filter((q) => q.lessonId === l.id && wrongSet.has(q.id)).length;
+            const numLabel = String(l.number).padStart(2, '0');
+            return `
+              <article class="lesson-card ${selected ? 'is-selected' : ''}">
+                <div class="lesson-card-top">
+                  <span class="lesson-num">${numLabel}</span>
+                  <button class="lesson-select-toggle" type="button" data-ws-action="toggle" data-lesson-id="${escapeHtml(l.id)}" aria-pressed="${selected}">
+                    ${selected ? 'Đã chọn ghép đề' : 'Chọn ghép đề'}
+                  </button>
+                </div>
+
+                <div class="lesson-body">
+                  <div class="lesson-code">${escapeHtml(l.code)}</div>
+                  <h4 class="lesson-title">${escapeHtml(l.title)}</h4>
+                  <div class="lesson-counts">
+                    <span>${l.mcqCount} trắc nghiệm, ${l.tfCount} đúng/sai</span>
+                    ${wrongCount > 0 ? `<span class="count-tag tag-wrong">${wrongCount} câu sai</span>` : ''}
+                  </div>
+                  <div class="lesson-progress">
+                    <div class="progress-meta">
+                      <span>${st ? `Cao nhất: ${bestPct}% (${st.sessions} lượt)` : 'Chưa luyện tập'}</span>
+                      <span>${bestPct}%</span>
+                    </div>
+                    <div class="progress-track">
+                      <div class="progress-fill" style="--progress:${Math.max(0, Math.min(1, bestPct / 100))}"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="lesson-card-actions">
+                  <button class="btn-lesson-start" type="button" data-ws-action="practice" data-lesson-id="${escapeHtml(l.id)}">
+                    Luyện bài này
+                  </button>
+                  <button class="btn-lesson-exam" type="button" data-ws-action="exam" data-lesson-id="${escapeHtml(l.id)}">
+                    Thi thử
+                  </button>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+
+      <!-- Custom Practice / Exam Composer -->
+      <div class="composer-card">
+        <div class="composer-top">
+          <div>
+            <h3 class="composer-title">Ghép đề theo ý muốn</h3>
+            <p class="composer-subtitle">
+              ${
+                selIds.length === 0
+                  ? 'Chưa chọn bài nào. Hãy chọn ít nhất 1 bài phía trên.'
+                  : `Đang chọn: <strong>${escapeHtml(labelLessons)}</strong> (${pool.length} câu phù hợp)`
+              }
+            </p>
+          </div>
+          <div class="mode-switch" role="group" aria-label="Chế độ làm bài">
+            <button class="mode-btn ${state.composer.mode === 'practice' ? 'is-active' : ''}" data-ws-mode="practice" type="button">Luyện tập</button>
+            <button class="mode-btn ${state.composer.mode === 'exam' ? 'is-active' : ''}" data-ws-mode="exam" type="button">Thi thử</button>
+          </div>
+        </div>
+
+        <div class="composer-grid">
+          <div class="control-group">
+            <label class="control-label">Dạng câu hỏi</label>
+            <div class="segmented">
+              <button class="seg-btn ${state.composer.type === 'all' ? 'is-active' : ''}" data-ws-filter="type" data-value="all" type="button">Cả hai</button>
+              <button class="seg-btn ${state.composer.type === 'mcq' ? 'is-active' : ''}" data-ws-filter="type" data-value="mcq" type="button">Trắc nghiệm</button>
+              <button class="seg-btn ${state.composer.type === 'truefalse' ? 'is-active' : ''}" data-ws-filter="type" data-value="truefalse" type="button">Đúng / Sai</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">Mức độ</label>
+            <div class="segmented">
+              <button class="seg-btn ${state.composer.level === 'all' ? 'is-active' : ''}" data-ws-filter="level" data-value="all" type="button">Tất cả</button>
+              <button class="seg-btn ${state.composer.level === 'B' ? 'is-active' : ''}" data-ws-filter="level" data-value="B" type="button">Biết</button>
+              <button class="seg-btn ${state.composer.level === 'H' ? 'is-active' : ''}" data-ws-filter="level" data-value="H" type="button">Hiểu</button>
+              <button class="seg-btn ${state.composer.level === 'V' ? 'is-active' : ''}" data-ws-filter="level" data-value="V" type="button">Vận dụng</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">Số lượng câu</label>
+            <div class="segmented">
+              <button class="seg-btn ${state.composer.count === '10' ? 'is-active' : ''}" data-ws-filter="count" data-value="10" type="button">10</button>
+              <button class="seg-btn ${state.composer.count === '20' ? 'is-active' : ''}" data-ws-filter="count" data-value="20" type="button">20</button>
+              <button class="seg-btn ${state.composer.count === '40' ? 'is-active' : ''}" data-ws-filter="count" data-value="40" type="button">40</button>
+              <button class="seg-btn ${state.composer.count === 'all' ? 'is-active' : ''}" data-ws-filter="count" data-value="all" type="button">Tất cả</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-bottom">
+          <div class="toggles-row">
+            <label class="toggle-switch">
+              <input type="checkbox" id="ws-shuffle-q" ${state.composer.shuffleQuestions ? 'checked' : ''} />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              <span class="toggle-label">Xáo trộn câu hỏi</span>
+            </label>
+            <label class="toggle-switch">
+              <input type="checkbox" id="ws-shuffle-o" ${state.composer.shuffleOptions ? 'checked' : ''} />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              <span class="toggle-label">Xáo trộn đáp án A–D</span>
+            </label>
+          </div>
+
+          <button class="btn-primary btn-lg" id="btn-ws-start-custom" type="button" ${desired === 0 ? 'disabled' : ''}>
+            ${
+              selIds.length === 0
+                ? 'Chọn ít nhất 1 bài'
+                : desired === 0
+                  ? 'Không có câu phù hợp'
+                  : `${state.composer.mode === 'exam' ? 'Bắt đầu thi thử' : 'Bắt đầu luyện tập'} (${desired} câu)`
+            }
+          </button>
+        </div>
+
+        <div class="scoring-note">
+          <span class="scoring-pill">Thang điểm Đúng / Sai THPT 2025</span>
+          <span>1 ý: <strong>0.1đ</strong></span>
+          <span>2 ý: <strong>0.25đ</strong></span>
+          <span>3 ý: <strong>0.5đ</strong></span>
+          <span>4 ý: <strong>1.0đ</strong></span>
+        </div>
+      </div>
+
+      ${
+        subjectCustom.length
+          ? `<div class="custom-q-manager">
+              <div class="planner-form-head" style="margin-bottom:0">
+                <h3>Câu hỏi bạn đã thêm (${subjectCustom.length})</h3>
+                <span class="count-tag tag-custom">Lưu cục bộ</span>
+              </div>
+              <div class="custom-q-list">
+                ${subjectCustom
+                  .map(
+                    (q) => `
+                    <div class="custom-q-row">
+                      <div style="min-width:0;flex:1">
+                        <div class="custom-q-text"><strong>${escapeHtml(q.lessonCode || 'Bài')}</strong> · ${escapeHtml(q.question)}</div>
+                      </div>
+                      <span class="count-tag">${q.type === 'mcq' ? 'MCQ' : 'Đ/S'}</span>
+                      <button type="button" class="icon-btn" data-delete-custom-q="${escapeHtml(q.id)}" aria-label="Xóa câu hỏi">
+                        ${getTrashSvg()}
+                      </button>
+                    </div>
+                  `
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          : ''
+      }
+    </div>
+  `;
+
+  document.getElementById('btn-ws-back-subjects')?.addEventListener('click', () => switchView('subjects'));
+  document.getElementById('btn-ws-add-q')?.addEventListener('click', () => openAddQuestionDialog(subject.id));
+  document.getElementById('btn-ws-wrong')?.addEventListener('click', () => startMistakesSession({ subjectId: subject.id }));
+  document.getElementById('btn-ws-quick-exam')?.addEventListener('click', () => {
+    launchSession({
+      subjectId: subject.id,
+      mode: 'exam',
+      lessonIds: lessons.map((l) => l.id),
+      type: 'all',
+      level: 'all',
+      count: '20',
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      title: `Thi thử nhanh · ${subject.name}`,
+    });
+  });
+
+  document.getElementById('btn-ws-select-all')?.addEventListener('click', () => {
+    state.selectedLessonIdsBySubject[subject.id] = new Set(lessons.map((l) => l.id));
+    renderSubjectWorkspaceView();
+  });
+  document.getElementById('btn-ws-clear-all')?.addEventListener('click', () => {
+    state.selectedLessonIdsBySubject[subject.id] = new Set();
+    renderSubjectWorkspaceView();
+  });
+
+  container.querySelectorAll('[data-ws-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.wsAction;
+      const lessonId = btn.dataset.lessonId;
+      if (action === 'toggle') {
+        const set = getSelectedLessonSet(subject.id);
+        if (set.has(lessonId)) set.delete(lessonId);
+        else set.add(lessonId);
+        renderSubjectWorkspaceView();
+      } else if (action === 'practice' || action === 'exam') {
+        const lesson = lessons.find((l) => l.id === lessonId);
+        if (!lesson) return;
+        launchSession({
+          subjectId: subject.id,
+          mode: action,
+          lessonIds: [lessonId],
+          type: 'all',
+          level: 'all',
+          count: 'all',
+          shuffleQuestions: action === 'exam' ? true : state.composer.shuffleQuestions,
+          shuffleOptions: state.composer.shuffleOptions,
+          title: `${lesson.code}: ${lesson.title}`,
+        });
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ws-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.composer.mode = btn.dataset.wsMode;
+      renderSubjectWorkspaceView();
+    });
+  });
+
+  container.querySelectorAll('[data-ws-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.composer[btn.dataset.wsFilter] = btn.dataset.value;
+      renderSubjectWorkspaceView();
+    });
+  });
+
+  const sq = document.getElementById('ws-shuffle-q');
+  const so = document.getElementById('ws-shuffle-o');
+  sq?.addEventListener('change', () => {
+    state.composer.shuffleQuestions = sq.checked;
+    savePrefs({ shuffleQuestions: sq.checked, shuffleOptions: state.composer.shuffleOptions });
+  });
+  so?.addEventListener('change', () => {
+    state.composer.shuffleOptions = so.checked;
+    savePrefs({ shuffleQuestions: state.composer.shuffleQuestions, shuffleOptions: so.checked });
+  });
+
+  document.getElementById('btn-ws-start-custom')?.addEventListener('click', () => {
+    if (!selIds.length || desired === 0) return;
+    const title =
+      selIds.length === lessons.length
+        ? `Tổng hợp ${subject.name} (${lessons.length} bài)`
+        : selIds.length === 1
+          ? (() => {
+              const l = lessons.find((x) => x.id === selIds[0]);
+              return l ? `${l.code}: ${l.title}` : subject.name;
+            })()
+          : `${subject.shortName} · Ghép ${selIds.length} bài`;
+
+    launchSession({
+      subjectId: subject.id,
+      mode: state.composer.mode,
+      lessonIds: selIds,
+      type: state.composer.type,
+      level: state.composer.level,
+      count: state.composer.count,
+      shuffleQuestions: state.composer.shuffleQuestions,
+      shuffleOptions: state.composer.shuffleOptions,
+      title,
+    });
+  });
+
+  container.querySelectorAll('[data-delete-custom-q]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await askConfirm({
+        title: 'Xóa câu hỏi tự thêm?',
+        message: 'Câu hỏi này sẽ bị xóa khỏi danh sách của bạn trên trình duyệt.',
+        confirmLabel: 'Xóa',
+        danger: true,
+      });
+      if (!ok) return;
+      deleteCustomQuestion(btn.dataset.deleteCustomQ);
+      refreshQuestionBank();
+      updateBadges();
+      renderSubjectWorkspaceView();
+      showToast('Đã xóa câu hỏi.');
+    });
+  });
+}
+
+// ===== WEEKLY PLANNER VIEW =====
+function renderPlannerView() {
+  const container = document.getElementById('planner-content');
+  if (!container) return;
+
+  const tasks = getTasks();
+  const weekDays = getCurrentWeekDays(new Date());
+  const weekKey = getWeekKey(new Date());
+  const todayObj = getTodayDate();
+  const tomorrowObj = getTomorrowDate();
+  const todayKey = formatDateKey(todayObj);
+
+  const todayTasks = getTasksForDate(tasks, todayObj);
+  const todayDone = todayTasks.filter((t) => isTaskCompletedOnDate(t, todayObj)).length;
+  const todayRatio = todayTasks.length ? todayDone / todayTasks.length : 0;
+
+  const tomorrowTasks = getTasksForDate(tasks, tomorrowObj);
+  const recurringCount = tasks.filter((t) => t.recurring).length;
+
+  const rangeLabel = `${weekDays[0].dateLabel} – ${weekDays[6].dateLabel}`;
+  if (!weekDays.some((d) => d.dateKey === state.plannerMobileDayKey)) {
+    state.plannerMobileDayKey = todayKey;
+  }
+
+  container.innerHTML = `
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">TUẦN ${escapeHtml(weekKey)} · ${rangeLabel}</span>
+        <h2 class="section-title">Lịch tuần &amp; Mục tiêu</h2>
+        <p class="section-desc">
+          Quản lý việc học từ Thứ 2 đến Chủ nhật. Nhiệm vụ <strong>lặp lại hàng tuần</strong> tự động làm mới vào mỗi Thứ 2.
+        </p>
+      </div>
+      <div class="section-tools">
+        <button class="btn-primary" id="btn-toggle-planner-form" type="button">
+          ${state.plannerFormOpen ? 'Ẩn biểu mẫu' : '+ Thêm nhiệm vụ'}
+        </button>
+      </div>
+    </div>
+
+    <div class="planner-summary-grid">
+      <div class="planner-stat-card is-today">
+        <div class="planner-stat-label">Hôm nay</div>
+        <div class="planner-stat-val">${todayDone}/${todayTasks.length}</div>
+        <div class="progress-track">
+          <div class="progress-fill" style="--progress:${todayRatio}"></div>
+        </div>
+      </div>
+
+      <div class="planner-stat-card">
+        <div class="planner-stat-label">Ngày mai</div>
+        <div class="planner-stat-val">${tomorrowTasks.length} việc</div>
+        <div class="planner-stat-sub">
+          ${tomorrowTasks.length ? escapeHtml(tomorrowTasks[0].title) + (tomorrowTasks.length > 1 ? ` (+${tomorrowTasks.length - 1})` : '') : 'Chưa có lịch cho ngày mai'}
+        </div>
+      </div>
+
+      <div class="planner-stat-card">
+        <div class="planner-stat-label">Lặp hàng tuần</div>
+        <div class="planner-stat-val">${recurringCount} mục tiêu</div>
+        <div class="planner-stat-sub">Tự đặt lại trạng thái vào Thứ 2</div>
+      </div>
+    </div>
+
+    ${
+      state.plannerFormOpen
+        ? `<div class="planner-form-card">
+            <div class="planner-form-head">
+              <h3>Thêm nhiệm vụ mới</h3>
+              <div class="mode-switch" role="group" aria-label="Kiểu lịch">
+                <button type="button" class="mode-btn ${state.plannerMode === 'date' ? 'is-active' : ''}" data-pmode="date">Ngày cụ thể</button>
+                <button type="button" class="mode-btn ${state.plannerMode === 'recurring' ? 'is-active' : ''}" data-pmode="recurring">Lặp lại hàng tuần</button>
+              </div>
+            </div>
+
+            <form id="planner-add-form" class="studio-form">
+              <div class="form-row-3">
+                <label class="field">
+                  <span>Nội dung nhiệm vụ</span>
+                  <input type="text" id="pl-title" class="studio-input" placeholder="Ví dụ: Làm 20 câu Tin học Bài 9" required />
+                </label>
+
+                <label class="field">
+                  <span>Môn học</span>
+                  <select id="pl-subject" class="studio-input">
+                    <option value="">Chung</option>
+                    ${SUBJECTS.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Ghi chú (tùy chọn)</span>
+                  <input type="text" id="pl-note" class="studio-input" placeholder="Vd: 30 phút buổi tối" />
+                </label>
+              </div>
+
+              ${
+                state.plannerMode === 'date'
+                  ? `<label class="field" style="max-width:240px">
+                      <span>Chọn ngày</span>
+                      <input type="date" id="pl-date" class="studio-input" value="${todayKey}" required />
+                    </label>`
+                  : `<div class="field">
+                      <span>Chọn các thứ lặp lại hàng tuần</span>
+                      <div class="dow-picker" role="group" aria-label="Chọn thứ trong tuần">
+                        ${DAY_META.map((m) => {
+                          const selected = state.plannerRecurringDays.has(m.dow);
+                          return `<button type="button" class="dow-chip ${selected ? 'is-selected' : ''}" data-dow="${m.dow}" aria-pressed="${selected}">${m.short}</button>`;
+                        }).join('')}
+                      </div>
+                    </div>`
+              }
+
+              <div class="app-dialog-actions" style="justify-content:flex-start">
+                <button type="submit" class="btn-primary">Lưu vào lịch tuần</button>
+              </div>
+            </form>
+          </div>`
+        : ''
+    }
+
+    <!-- Mobile Day Tabs -->
+    <div class="mobile-day-tabs" role="tablist" aria-label="Chọn ngày trong tuần">
+      ${weekDays
+        .map((day) => {
+          const dayTasks = getTasksForDate(tasks, day.dateObj);
+          const isActive = day.dateKey === state.plannerMobileDayKey;
+          return `
+            <button type="button" class="mobile-day-tab ${isActive ? 'is-active' : ''}" data-mobile-day="${day.dateKey}" role="tab" aria-selected="${isActive}">
+              <strong>${day.short}</strong>
+              <span>${day.dateLabel} (${dayTasks.length})</span>
+            </button>
+          `;
+        })
+        .join('')}
+    </div>
+
+    <!-- 7-Day Studio Grid -->
+    <div class="week-grid">
+      ${weekDays
+        .map((day) => {
+          const dayTasks = getTasksForDate(tasks, day.dateObj);
+          const doneNum = dayTasks.filter((t) => isTaskCompletedOnDate(t, day.dateObj)).length;
+          const colCls = ['day-column'];
+          if (day.isToday) colCls.push('is-today');
+          else if (day.isTomorrow) colCls.push('is-tomorrow');
+          if (day.dateKey === state.plannerMobileDayKey) colCls.push('is-mobile-active');
+
+          return `
+            <article class="${colCls.join(' ')}" data-day-key="${day.dateKey}">
+              <div class="day-col-head">
+                <div>
+                  <h3 class="day-col-title">${day.label}</h3>
+                  <span class="day-col-date">${day.dateLabel} · ${doneNum}/${dayTasks.length}</span>
+                </div>
+                ${
+                  day.isToday
+                    ? '<span class="day-pill is-today">Hôm nay</span>'
+                    : day.isTomorrow
+                      ? '<span class="day-pill is-tomorrow">Ngày mai</span>'
+                      : ''
+                }
+              </div>
+
+              <div class="task-list">
+                ${
+                  dayTasks.length
+                    ? dayTasks
+                        .map((task) => {
+                          const done = isTaskCompletedOnDate(task, day.dateObj);
+                          const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+                          return `
+                            <div class="task-item ${done ? 'is-done' : ''}">
+                              <button
+                                type="button"
+                                class="task-check"
+                                data-pl-toggle="${escapeHtml(task.id)}"
+                                data-date-key="${day.dateKey}"
+                                aria-label="${done ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}: ${escapeHtml(task.title)}"
+                              >
+                                ${done ? getCheckSvg() : ''}
+                              </button>
+                              <div class="task-body">
+                                <div class="task-title">${escapeHtml(task.title)}</div>
+                                ${task.note ? `<div class="task-note">${escapeHtml(task.note)}</div>` : ''}
+                                <div class="task-tags">
+                                  <span class="task-chip" style="--chip-color:${subj ? subj.accent : '#9aa2b4'}">
+                                    <span class="task-chip-dot" aria-hidden="true"></span>
+                                    ${escapeHtml(subj ? subj.shortName : 'Chung')}
+                                  </span>
+                                  ${task.recurring ? '<span class="task-chip is-recurring">Lặp hàng tuần</span>' : ''}
+                                </div>
+                              </div>
+                              <button type="button" class="icon-btn" data-pl-delete="${escapeHtml(task.id)}" aria-label="Xóa nhiệm vụ ${escapeHtml(task.title)}">
+                                ${getTrashSvg()}
+                              </button>
+                            </div>
+                          `;
+                        })
+                        .join('')
+                    : '<div class="day-empty">Trống</div>'
+                }
+              </div>
+            </article>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-toggle-planner-form')?.addEventListener('click', () => {
+    state.plannerFormOpen = !state.plannerFormOpen;
+    renderPlannerView();
+  });
+
+  container.querySelectorAll('[data-pmode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.plannerMode = btn.dataset.pmode;
+      renderPlannerView();
+    });
+  });
+
+  container.querySelectorAll('[data-dow]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dow = Number(btn.dataset.dow);
+      if (state.plannerRecurringDays.has(dow)) state.plannerRecurringDays.delete(dow);
+      else state.plannerRecurringDays.add(dow);
+      renderPlannerView();
+    });
+  });
+
+  container.querySelectorAll('[data-mobile-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.plannerMobileDayKey = btn.dataset.mobileDay;
+      renderPlannerView();
+    });
+  });
+
+  document.getElementById('planner-add-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = document.getElementById('pl-title')?.value.trim();
+    const subjectId = document.getElementById('pl-subject')?.value || null;
+    const note = document.getElementById('pl-note')?.value.trim() || '';
+    if (!title) return;
+
+    if (state.plannerMode === 'recurring') {
+      if (state.plannerRecurringDays.size === 0) {
+        showToast('Hãy chọn ít nhất 1 thứ trong tuần để lặp lại.');
+        return;
+      }
+      addTask(
+        createTaskObject({
+          title,
+          subjectId,
+          recurring: true,
+          daysOfWeek: [...state.plannerRecurringDays],
+          note,
+        })
+      );
+      showToast('Đã thêm mục tiêu lặp lại hàng tuần.');
+    } else {
+      const dateVal = document.getElementById('pl-date')?.value || todayKey;
+      addTask(
+        createTaskObject({
+          title,
+          subjectId,
+          recurring: false,
+          date: dateVal,
+          note,
+        })
+      );
+      state.plannerMobileDayKey = dateVal;
+      showToast('Đã thêm nhiệm vụ vào lịch.');
+    }
+    renderPlannerView();
+  });
+
+  container.querySelectorAll('[data-pl-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.plToggle;
+      const dateKey = btn.dataset.dateKey;
+      const dayMatch = weekDays.find((d) => d.dateKey === dateKey);
+      const target = getTasks().find((t) => t.id === id);
+      if (!target || !dayMatch) return;
+      const updated = toggleTaskOnDate(target, dayMatch.dateObj);
+      updateTask(id, { completions: updated.completions });
+      renderPlannerView();
+    });
+  });
+
+  container.querySelectorAll('[data-pl-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deleteTask(btn.dataset.plDelete);
+      renderPlannerView();
+      showToast('Đã xóa nhiệm vụ.');
+    });
+  });
 }
 
 // ===== START SESSIONS =====
 function launchSession(config) {
-  const session = createQuizSession(questions, config);
+  const poolSource = config.subjectId
+    ? getQuestionsForSubject(config.subjectId, customQuestions)
+    : allQuestions;
+  const session = createQuizSession(poolSource, config);
   if (!session.items.length) {
     showToast('Không có câu hỏi nào khớp bộ lọc đã chọn.');
     return;
@@ -369,50 +1406,15 @@ function launchSession(config) {
   startTimer();
 }
 
-function startSingleLesson(lessonId, mode = 'practice') {
-  const lesson = lessons.find((l) => l.id === lessonId);
-  if (!lesson) return;
-  launchSession({
-    mode,
-    lessonIds: [lessonId],
-    type: 'all',
-    level: 'all',
-    count: 'all',
-    shuffleQuestions: mode === 'exam' ? true : state.composer.shuffleQuestions,
-    shuffleOptions: state.composer.shuffleOptions,
-    title: `${lesson.code}: ${lesson.title}`,
-  });
-}
-
-function startCustomSession() {
-  const selIds = [...state.selectedLessonIds];
-  if (!selIds.length) return;
-  const title =
-    selIds.length === lessons.length
-      ? 'Đề tổng hợp HKI (10 bài)'
-      : selIds.length === 1
-        ? (() => {
-            const l = lessons.find((x) => x.id === selIds[0]);
-            return `${l.code}: ${l.title}`;
-          })()
-        : `Ghép ${selIds.length} bài`;
-
-  launchSession({
-    mode: state.composer.mode,
-    lessonIds: selIds,
-    type: state.composer.type,
-    level: state.composer.level,
-    count: state.composer.count,
-    shuffleQuestions: state.composer.shuffleQuestions,
-    shuffleOptions: state.composer.shuffleOptions,
-    title,
-  });
-}
-
-function startMistakesSession(lessonId = null) {
+function startMistakesSession({ subjectId = null, lessonId = null } = {}) {
   const wrongSet = new Set(getWrongIds());
-  const targetIds = questions
-    .filter((q) => wrongSet.has(q.id) && (!lessonId || q.lessonId === lessonId))
+  const targetIds = allQuestions
+    .filter(
+      (q) =>
+        wrongSet.has(q.id) &&
+        (!subjectId || q.subjectId === subjectId) &&
+        (!lessonId || q.lessonId === lessonId)
+    )
     .map((q) => q.id);
 
   if (!targetIds.length) {
@@ -420,15 +1422,16 @@ function startMistakesSession(lessonId = null) {
     return;
   }
 
-  const lesson = lessonId ? lessons.find((l) => l.id === lessonId) : null;
+  const subj = subjectId ? getSubjectById(subjectId) : null;
   launchSession({
+    subjectId: subjectId || null,
     mode: 'practice',
     questionIds: targetIds,
     count: 'all',
     shuffleQuestions: true,
     shuffleOptions: state.composer.shuffleOptions,
     isReviewMistakes: true,
-    title: lesson ? `Ôn câu sai, ${lesson.code}` : `Ôn lại tất cả câu sai (${targetIds.length} câu)`,
+    title: subj ? `Ôn câu sai · ${subj.name}` : `Ôn lại tất cả câu sai (${targetIds.length} câu)`,
   });
 }
 
@@ -438,6 +1441,18 @@ function renderQuizChrome() {
   const badge = document.getElementById('quiz-mode-badge');
   badge.textContent = s.isReviewMistakes ? 'Ôn câu sai' : s.mode === 'exam' ? 'Thi thử' : 'Luyện tập';
   badge.classList.toggle('is-exam', s.mode === 'exam');
+
+  const subjBadge = document.getElementById('quiz-subject-badge');
+  const subj = s.subjectId ? getSubjectById(s.subjectId) : null;
+  if (subj && subjBadge) {
+    subjBadge.hidden = false;
+    subjBadge.textContent = subj.shortName;
+    subjBadge.style.background = subj.accent;
+    subjBadge.style.color = getContrastInk(subj.accent);
+  } else if (subjBadge) {
+    subjBadge.hidden = true;
+  }
+
   document.getElementById('quiz-session-title').textContent = s.title;
 }
 
@@ -487,6 +1502,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
   const isPractice = s.mode === 'practice';
   const isChecked = isPractice && Boolean(s.checked[item.id]);
   const hasTF = s.items.some((q) => q.type === 'truefalse');
+  const itemSubj = item.subjectId ? getSubjectById(item.subjectId) : null;
 
   const imgsHtml =
     item.images && item.images.length
@@ -495,13 +1511,8 @@ function renderCurrentQuestion(shakeOnWrong = false) {
           .join('')}</div>`
       : '';
 
-  const codeHtml = item.codeBlock
-    ? `<pre class="q-code-block">${escapeHtml(item.codeBlock)}</pre>`
-    : '';
-
-  const tableHtml = item.tableHtml
-    ? `<div class="q-table-wrap">${item.tableHtml}</div>`
-    : '';
+  const codeHtml = item.codeBlock ? `<pre class="q-code-block">${escapeHtml(item.codeBlock)}</pre>` : '';
+  const tableHtml = item.tableHtml ? `<div class="q-table-wrap">${item.tableHtml}</div>` : '';
 
   let bodyHtml = '';
 
@@ -562,9 +1573,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
           .map((st) => {
             const val = tfAns[st.key];
             const rowCls = ['tf-row'];
-            if (isChecked) {
-              rowCls.push(val === st.answer ? 'is-correct' : 'is-wrong');
-            }
+            if (isChecked) rowCls.push(val === st.answer ? 'is-correct' : 'is-wrong');
             return `
               <div class="${rowCls.join(' ')}">
                 <div class="tf-statement">
@@ -630,6 +1639,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
   card.innerHTML = `
     <div class="q-header">
       <div class="q-tags">
+        ${itemSubj ? `<span class="q-tag" style="color:${itemSubj.accent};background:${hexToRgba(itemSubj.accent, 0.14)}">${escapeHtml(itemSubj.shortName)}</span>` : ''}
         <span class="q-tag tag-lesson">${escapeHtml(item.lessonCode)}</span>
         <span class="q-tag tag-type">${item.type === 'mcq' ? 'Trắc nghiệm 4 lựa chọn' : 'Trắc nghiệm Đúng / Sai'}</span>
         ${item.type === 'mcq' ? `<span class="q-tag tag-level-${item.level}">${levelLabel(item.level)}</span>` : ''}
@@ -726,6 +1736,7 @@ function submitQuiz() {
 
   updateLessonStats(result.perLesson);
   addHistoryEntry({
+    subjectId: s.subjectId,
     title: s.title,
     mode: s.mode,
     isReviewMistakes: s.isReviewMistakes,
@@ -748,6 +1759,7 @@ function renderResultsView() {
   const container = document.getElementById('results-content');
   if (!r || !s || !container) return;
 
+  const subj = s.subjectId ? getSubjectById(s.subjectId) : null;
   const pct = Math.min(100, Math.max(0, r.accuracy));
   const msg =
     r.score10 >= 9
@@ -759,11 +1771,6 @@ function renderResultsView() {
           : 'Cần ôn kỹ lại nhé. Bấm “Ôn lại câu sai” để luyện tiếp.';
 
   const lessonRows = Object.values(r.perLesson)
-    .sort((a, b) => {
-      const na = parseInt(a.lessonId.replace('bai-', ''), 10);
-      const nb = parseInt(b.lessonId.replace('bai-', ''), 10);
-      return na - nb;
-    })
     .map((lb) => {
       const lpct = lb.maxPoints > 0 ? Math.round((lb.earnedPoints / lb.maxPoints) * 100) : 0;
       const ratio = Math.max(0, Math.min(1, lpct / 100));
@@ -855,7 +1862,7 @@ function renderResultsView() {
       </div>
 
       <div>
-        <span class="section-kicker">${escapeHtml(s.title)}</span>
+        <span class="section-kicker">${subj ? escapeHtml(subj.name) + ' · ' : ''}${escapeHtml(s.title)}</span>
         <h2 class="results-title">${msg}</h2>
         <p class="results-sub">
           Hoàn thành trong <strong>${formatDuration(r.elapsedSeconds)}</strong>, đạt <strong>${r.rawEarned}/${r.rawMax}đ</strong> (${r.accuracy}% chính xác).
@@ -868,13 +1875,9 @@ function renderResultsView() {
         </div>
 
         <div class="results-actions">
-          ${
-            r.wrongIds.length
-              ? `<button class="btn-primary magnetic" id="btn-retry-wrong" type="button">Ôn lại ${r.wrongIds.length} câu sai</button>`
-              : ''
-          }
-          <button class="btn-secondary magnetic" id="btn-retry-same" type="button">Làm lại bộ câu này</button>
-          <button class="btn-ghost-sm" id="btn-back-home" type="button">Về danh sách bài</button>
+          ${r.wrongIds.length ? `<button class="btn-primary" id="btn-retry-wrong" type="button">Ôn lại ${r.wrongIds.length} câu sai</button>` : ''}
+          <button class="btn-secondary" id="btn-retry-same" type="button">Làm lại bộ câu này</button>
+          <button class="btn-ghost-sm" id="btn-back-subject" type="button">${subj ? `Về môn ${escapeHtml(subj.shortName)}` : 'Về 9 môn học'}</button>
         </div>
       </div>
     </div>
@@ -899,18 +1902,20 @@ function renderResultsView() {
 
   document.getElementById('btn-retry-wrong')?.addEventListener('click', () => {
     launchSession({
+      subjectId: s.subjectId,
       mode: 'practice',
       questionIds: r.wrongIds,
       count: 'all',
       shuffleQuestions: true,
       shuffleOptions: state.composer.shuffleOptions,
       isReviewMistakes: true,
-      title: `Ôn câu sai, ${s.title}`,
+      title: `Ôn câu sai · ${s.title}`,
     });
   });
 
   document.getElementById('btn-retry-same')?.addEventListener('click', () => {
     launchSession({
+      subjectId: s.subjectId,
       mode: s.mode,
       questionIds: s.items.map((x) => x.id),
       count: 'all',
@@ -920,7 +1925,10 @@ function renderResultsView() {
     });
   });
 
-  document.getElementById('btn-back-home')?.addEventListener('click', () => switchView('home'));
+  document.getElementById('btn-back-subject')?.addEventListener('click', () => {
+    if (subj) switchView('subject', { subjectId: subj.id });
+    else switchView('subjects');
+  });
 
   container.querySelectorAll('[data-rfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -930,13 +1938,13 @@ function renderResultsView() {
   });
 }
 
-// ===== MISTAKES VIEW =====
+// ===== MISTAKES VIEW (with per-subject filtering!) =====
 function renderMistakesView() {
   const container = document.getElementById('mistakes-content');
   if (!container) return;
 
-  const wrongIds = getWrongIds().filter((id) => questionsById.has(id));
-  if (!wrongIds.length) {
+  const wrongIdsAll = getWrongIds().filter((id) => questionsById.has(id));
+  if (!wrongIdsAll.length) {
     container.innerHTML = `
       <div class="section-head">
         <div>
@@ -945,32 +1953,74 @@ function renderMistakesView() {
       </div>
       <div class="empty-state">
         <h3>Chưa có câu sai nào</h3>
-        <p>Khi bạn làm sai câu hỏi trong chế độ Luyện tập hoặc Thi thử, chúng sẽ tự động được gom lại theo từng bài ở đây.</p>
-        <button class="btn-primary magnetic" type="button" id="btn-mistakes-home">Chọn bài bắt đầu luyện</button>
+        <p>Khi bạn làm sai câu hỏi trong chế độ Luyện tập hoặc Thi thử ở bất kỳ môn nào, chúng sẽ tự động được gom lại ở đây.</p>
+        <button class="btn-primary" type="button" id="btn-mistakes-subjects">Vào 9 môn học</button>
       </div>
     `;
-    document.getElementById('btn-mistakes-home')?.addEventListener('click', () => switchView('home'));
+    document.getElementById('btn-mistakes-subjects')?.addEventListener('click', () => switchView('subjects'));
     return;
   }
 
-  const wrongSet = new Set(wrongIds);
-  const grouped = lessons
-    .map((l) => ({
-      lesson: l,
-      items: questions.filter((q) => q.lessonId === l.id && wrongSet.has(q.id)),
-    }))
-    .filter((g) => g.items.length > 0);
+  const wrongSet = new Set(wrongIdsAll);
+  const wrongBySubject = SUBJECTS.map((s) => ({
+    subject: s,
+    count: allQuestions.filter((q) => q.subjectId === s.id && wrongSet.has(q.id)).length,
+  })).filter((x) => x.count > 0);
+
+  if (
+    state.mistakesSubjectFilter !== 'all' &&
+    !wrongBySubject.some((x) => x.subject.id === state.mistakesSubjectFilter)
+  ) {
+    state.mistakesSubjectFilter = 'all';
+  }
+
+  const targetSubjects =
+    state.mistakesSubjectFilter === 'all'
+      ? wrongBySubject.map((x) => x.subject)
+      : wrongBySubject.filter((x) => x.subject.id === state.mistakesSubjectFilter).map((x) => x.subject);
+
+  const grouped = [];
+  for (const subj of targetSubjects) {
+    const subjLessons = getLessonsForSubject(subj.id, customQuestions);
+    const subjQs = getQuestionsForSubject(subj.id, customQuestions);
+    for (const lesson of subjLessons) {
+      const items = subjQs.filter((q) => q.lessonId === lesson.id && wrongSet.has(q.id));
+      if (items.length > 0) {
+        grouped.push({ subject: subj, lesson, items });
+      }
+    }
+  }
+
+  const filteredWrongCount = grouped.reduce((acc, g) => acc + g.items.length, 0);
 
   container.innerHTML = `
     <div class="section-head">
       <div>
-        <h2 class="section-title">Ôn câu sai (${wrongIds.length} câu)</h2>
+        <h2 class="section-title">Ôn câu sai (${wrongIdsAll.length} câu)</h2>
         <p class="section-desc">Trả lời đúng trong chế độ Ôn câu sai sẽ tự động gỡ câu đó khỏi danh sách.</p>
       </div>
       <div class="section-tools">
-        <button class="btn-primary" id="btn-practice-all-wrong" type="button">Ôn tất cả (${wrongIds.length})</button>
+        <button class="btn-primary" id="btn-practice-all-wrong" type="button">
+          ${state.mistakesSubjectFilter === 'all' ? `Ôn tất cả (${wrongIdsAll.length})` : `Ôn môn này (${filteredWrongCount})`}
+        </button>
         <button class="chip-btn" id="btn-clear-all-wrong" type="button">Xóa danh sách</button>
       </div>
+    </div>
+
+    <div class="filter-bar" role="group" aria-label="Lọc câu sai theo môn học">
+      <button type="button" class="chip-btn ${state.mistakesSubjectFilter === 'all' ? 'is-active' : ''}" data-mfilter="all">
+        Tất cả (${wrongIdsAll.length})
+      </button>
+      ${wrongBySubject
+        .map(
+          ({ subject, count }) => `
+          <button type="button" class="chip-btn ${state.mistakesSubjectFilter === subject.id ? 'is-active' : ''}" data-mfilter="${subject.id}">
+            <span class="task-chip-dot" style="background:${subject.accent}" aria-hidden="true"></span>
+            ${escapeHtml(subject.shortName)} (${count})
+          </button>
+        `
+        )
+        .join('')}
     </div>
 
     ${grouped
@@ -978,10 +2028,17 @@ function renderMistakesView() {
         (g) => `
         <div class="mistake-lesson-group">
           <div class="mistake-group-head">
-            <h3>${escapeHtml(g.lesson.code)}: ${escapeHtml(g.lesson.title)} <span class="count-tag tag-wrong">${g.items.length} câu</span></h3>
+            <h3>
+              <span class="task-chip" style="--chip-color:${g.subject.accent}">
+                <span class="task-chip-dot" aria-hidden="true"></span>
+                ${escapeHtml(g.subject.shortName)}
+              </span>
+              <span>${escapeHtml(g.lesson.code)}: ${escapeHtml(g.lesson.title)}</span>
+              <span class="count-tag tag-wrong">${g.items.length} câu</span>
+            </h3>
             <div style="display:flex;gap:8px">
-              <button class="btn-ghost-sm" type="button" data-wrong-lesson="${g.lesson.id}">Ôn bài này</button>
-              <button class="chip-btn" type="button" data-clear-lesson="${g.lesson.id}">Xóa</button>
+              <button class="btn-ghost-sm" type="button" data-wrong-lesson="${escapeHtml(g.lesson.id)}" data-wrong-subj="${g.subject.id}">Ôn bài này</button>
+              <button class="chip-btn" type="button" data-clear-lesson="${escapeHtml(g.lesson.id)}">Xóa</button>
             </div>
           </div>
           <div class="review-list">
@@ -1006,11 +2063,23 @@ function renderMistakesView() {
       .join('')}
   `;
 
-  document.getElementById('btn-practice-all-wrong')?.addEventListener('click', () => startMistakesSession(null));
+  container.querySelectorAll('[data-mfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mistakesSubjectFilter = btn.dataset.mfilter;
+      renderMistakesView();
+    });
+  });
+
+  document.getElementById('btn-practice-all-wrong')?.addEventListener('click', () => {
+    startMistakesSession({
+      subjectId: state.mistakesSubjectFilter === 'all' ? null : state.mistakesSubjectFilter,
+    });
+  });
+
   document.getElementById('btn-clear-all-wrong')?.addEventListener('click', async () => {
     const ok = await askConfirm({
       title: 'Xóa danh sách câu sai',
-      message: `Bạn có chắc muốn xóa toàn bộ ${wrongIds.length} câu sai đang lưu trên máy?`,
+      message: `Bạn có chắc muốn xóa toàn bộ ${wrongIdsAll.length} câu sai đang lưu trên máy?`,
       confirmLabel: 'Xóa tất cả',
       danger: true,
     });
@@ -1022,11 +2091,17 @@ function renderMistakesView() {
   });
 
   container.querySelectorAll('[data-wrong-lesson]').forEach((btn) => {
-    btn.addEventListener('click', () => startMistakesSession(btn.dataset.wrongLesson));
+    btn.addEventListener('click', () =>
+      startMistakesSession({
+        subjectId: btn.dataset.wrongSubj,
+        lessonId: btn.dataset.wrongLesson,
+      })
+    );
   });
+
   container.querySelectorAll('[data-clear-lesson]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      clearWrongIds(btn.dataset.clearLesson, questions);
+      clearWrongIds(btn.dataset.clearLesson, allQuestions);
       updateBadges();
       renderMistakesView();
       showToast('Đã xóa câu sai của bài này.');
@@ -1050,10 +2125,10 @@ function renderHistoryView() {
       <div class="empty-state">
         <h3>Chưa có lượt làm bài nào</h3>
         <p>Hoàn thành một bài luyện tập hoặc thi thử, điểm số và thống kê sẽ được lưu lại tại đây.</p>
-        <button class="btn-primary magnetic" type="button" id="btn-hist-home">Bắt đầu ôn tập</button>
+        <button class="btn-primary" type="button" id="btn-hist-subjects">Vào 9 môn học</button>
       </div>
     `;
-    document.getElementById('btn-hist-home')?.addEventListener('click', () => switchView('home'));
+    document.getElementById('btn-hist-subjects')?.addEventListener('click', () => switchView('subjects'));
     return;
   }
 
@@ -1068,22 +2143,26 @@ function renderHistoryView() {
 
     <div class="history-list">
       ${history
-        .map(
-          (h) => `
-          <div class="history-card">
-            <div class="history-score">${Number(h.score10).toFixed(2)}</div>
-            <div class="history-info">
-              <h4>${escapeHtml(h.title || 'Phiên ôn tập')}</h4>
-              <p>
-                ${h.isReviewMistakes ? 'Ôn câu sai' : h.mode === 'exam' ? 'Thi thử' : 'Luyện tập'},
-                ${h.totalCorrectFull}/${h.totalQuestions} câu đúng (${h.accuracy}%),
-                ${formatDuration(h.elapsedSeconds)},
-                ${formatTimeAgo(h.createdAt)}
-              </p>
+        .map((h) => {
+          const subj = h.subjectId ? getSubjectById(h.subjectId) : null;
+          return `
+            <div class="history-card">
+              <div class="history-score" style="${subj ? `color:${subj.accent}` : ''}">${Number(h.score10).toFixed(2)}</div>
+              <div class="history-info">
+                <h4>
+                  ${subj ? `<span class="task-chip" style="--chip-color:${subj.accent};margin-right:8px"><span class="task-chip-dot" aria-hidden="true"></span>${escapeHtml(subj.shortName)}</span>` : ''}
+                  ${escapeHtml(h.title || 'Phiên ôn tập')}
+                </h4>
+                <p>
+                  ${h.isReviewMistakes ? 'Ôn câu sai' : h.mode === 'exam' ? 'Thi thử' : 'Luyện tập'},
+                  ${h.totalCorrectFull}/${h.totalQuestions} câu đúng (${h.accuracy}%),
+                  ${formatDuration(h.elapsedSeconds)},
+                  ${formatTimeAgo(h.createdAt)}
+                </p>
+              </div>
             </div>
-          </div>
-        `
-        )
+          `;
+        })
         .join('')}
     </div>
   `;
@@ -1100,6 +2179,102 @@ function renderHistoryView() {
     renderHistoryView();
     showToast('Đã xóa lịch sử làm bài.');
   });
+}
+
+// ===== BACKUP DIALOG =====
+function openBackupDialog() {
+  const dialog = document.getElementById('backup-dialog');
+  const statsBox = document.getElementById('backup-stats');
+  const statusEl = document.getElementById('backup-status');
+  if (!dialog) return;
+
+  const data = exportAllData();
+  if (statsBox) {
+    statsBox.innerHTML = `
+      <div class="backup-stat-cell"><strong>${data.tasks.length}</strong><span>Nhiệm vụ</span></div>
+      <div class="backup-stat-cell"><strong>${data.customQuestions.length}</strong><span>Câu tự thêm</span></div>
+      <div class="backup-stat-cell"><strong>${data.wrongIds.length}</strong><span>Câu sai</span></div>
+      <div class="backup-stat-cell"><strong>${data.history.length}</strong><span>Lượt làm bài</span></div>
+    `;
+  }
+  if (statusEl) {
+    statusEl.hidden = true;
+    statusEl.className = 'dialog-status';
+    statusEl.textContent = '';
+  }
+  dialog.showModal();
+}
+
+function setDialogStatus(id, message, isError = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = message;
+  el.className = `dialog-status${isError ? ' is-error' : ''}`;
+}
+
+// ===== ADD QUESTION DIALOG =====
+function syncAddQuestionTypeUI() {
+  const typeVal = document.getElementById('aq-type-select')?.value || 'mcq';
+  const isMcq = typeVal === 'mcq';
+  const mcqFields = document.getElementById('aq-mcq-fields');
+  const tfFields = document.getElementById('aq-tf-fields');
+  const levelRow = document.getElementById('aq-level-row');
+  if (mcqFields) mcqFields.hidden = !isMcq;
+  if (tfFields) tfFields.hidden = isMcq;
+  if (levelRow) levelRow.hidden = !isMcq;
+}
+
+function openAddQuestionDialog(subjectId) {
+  const dialog = document.getElementById('add-question-dialog');
+  const subject = getSubjectById(subjectId);
+  if (!dialog || !subject) return;
+
+  dialog.dataset.subjectId = subject.id;
+  document.getElementById('add-q-subject-kicker').textContent = subject.name.toUpperCase();
+  document.getElementById('add-question-dialog-title').textContent = `Thêm câu hỏi · ${subject.name}`;
+
+  const lessons = getLessonsForSubject(subject.id, customQuestions);
+  const sel = document.getElementById('aq-lesson-select');
+  sel.innerHTML =
+    lessons
+      .map(
+        (l) =>
+          `<option value="${escapeHtml(l.id)}" data-code="${escapeHtml(l.code)}" data-title="${escapeHtml(l.title)}">${escapeHtml(l.code)}: ${escapeHtml(l.title)}</option>`
+      )
+      .join('') + `<option value="__new__">+ Tạo bài học mới...</option>`;
+
+  document.getElementById('aq-new-lesson-row').hidden = true;
+  document.getElementById('add-question-form')?.reset();
+  document.getElementById('aq-bulk-json').value = '';
+  document.getElementById('aq-single-status').hidden = true;
+  document.getElementById('aq-bulk-status').hidden = true;
+  syncAddQuestionTypeUI();
+
+  // Default to Single tab
+  switchAddQTab('single');
+  dialog.showModal();
+}
+
+function switchAddQTab(tabName) {
+  document.querySelectorAll('[data-aq-tab]').forEach((btn) => {
+    const active = btn.dataset.aqTab === tabName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('aq-panel-single').hidden = tabName !== 'single';
+  document.getElementById('aq-panel-bulk').hidden = tabName !== 'bulk';
+}
+
+function slugifyLessonId(subjectId, lessonCode) {
+  const clean = String(lessonCode || 'bai-moi')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `${subjectId}-${clean || 'bai-moi'}`;
 }
 
 // ===== LIGHTBOX =====
@@ -1128,6 +2303,7 @@ function bindEvents() {
 
   window.addEventListener('hashchange', handleHashChange);
 
+  // Header & Nav
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (state.view === 'quiz' && state.session && !state.session.isSubmitted) {
@@ -1145,88 +2321,223 @@ function bindEvents() {
     });
   });
 
-  document.getElementById('btn-scroll-lessons')?.addEventListener('click', () => {
-    scrollToSelector('#lessons-section');
-  });
-  document.getElementById('btn-hero-wrong')?.addEventListener('click', () => {
-    switchView('mistakes');
-  });
-  document.getElementById('btn-quick-exam')?.addEventListener('click', () => {
-    launchSession({
-      mode: 'exam',
-      lessonIds: lessons.map((l) => l.id),
-      type: 'all',
-      level: 'all',
-      count: '20',
-      shuffleQuestions: true,
-      shuffleOptions: true,
-      title: 'Thi thử nhanh (20 câu, 10 bài)',
-    });
+  document.getElementById('btn-open-backup')?.addEventListener('click', openBackupDialog);
+  document.getElementById('backup-dialog-close')?.addEventListener('click', () => {
+    document.getElementById('backup-dialog')?.close();
   });
 
-  document.getElementById('btn-select-all-lessons')?.addEventListener('click', () => {
-    state.selectedLessonIds = new Set(lessons.map((l) => l.id));
-    renderLessonGrid();
-    updateComposerSummary();
-  });
-  document.getElementById('btn-clear-selected-lessons')?.addEventListener('click', () => {
-    state.selectedLessonIds.clear();
-    renderLessonGrid();
-    updateComposerSummary();
+  document.getElementById('btn-export-backup')?.addEventListener('click', () => {
+    const payload = exportAllData();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mthong-study-backup-${formatDateKey(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setDialogStatus('backup-status', 'Đã tải xuống file sao lưu .json thành công.');
   });
 
-  document.getElementById('lesson-grid')?.addEventListener('click', (e) => {
-    const actionBtn = e.target.closest('[data-action]');
-    if (!actionBtn) return;
-    const { action, lessonId } = actionBtn.dataset;
-    if (action === 'toggle') {
-      if (state.selectedLessonIds.has(lessonId)) state.selectedLessonIds.delete(lessonId);
-      else state.selectedLessonIds.add(lessonId);
-      renderLessonGrid();
-      updateComposerSummary();
-    } else if (action === 'practice-lesson') {
-      startSingleLesson(lessonId, 'practice');
-    } else if (action === 'exam-lesson') {
-      startSingleLesson(lessonId, 'exam');
+  document.getElementById('input-import-backup')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = importAllData(parsed);
+      if (!res.ok) {
+        setDialogStatus('backup-status', res.error || 'Tệp sao lưu không hợp lệ.', true);
+        return;
+      }
+      refreshQuestionBank();
+      updateBadges();
+      if (state.view === 'home') renderHomeView();
+      if (state.view === 'subjects') renderSubjectsHubView();
+      if (state.view === 'subject') renderSubjectWorkspaceView();
+      if (state.view === 'planner') renderPlannerView();
+      if (state.view === 'mistakes') renderMistakesView();
+      if (state.view === 'history') renderHistoryView();
+      setDialogStatus(
+        'backup-status',
+        `Khôi phục thành công (${res.counts?.tasks ?? 0} nhiệm vụ, ${res.counts?.customQuestions ?? 0} câu tự thêm, ${res.counts?.history ?? 0} lịch sử).`
+      );
+      showToast('Đã khôi phục dữ liệu từ bản sao lưu.');
+    } catch {
+      setDialogStatus('backup-status', 'Không thể đọc tệp JSON. Vui lòng kiểm tra lại định dạng.', true);
     }
   });
 
-  document.querySelectorAll('.mode-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('is-active'));
-      btn.classList.add('is-active');
-      state.composer.mode = btn.dataset.mode;
-      updateComposerSummary();
-    });
+  // Home CTAs
+  document.getElementById('btn-hero-subjects')?.addEventListener('click', () => switchView('subjects'));
+  document.getElementById('btn-hero-today')?.addEventListener('click', () => {
+    scrollToSelector('#home-planner-chapter');
+  });
+  document.getElementById('btn-chapter-all-subjects')?.addEventListener('click', () => switchView('subjects'));
+  document.getElementById('btn-chapter-open-planner')?.addEventListener('click', () => switchView('planner'));
+  document.getElementById('btn-closing-tin')?.addEventListener('click', () =>
+    switchView('subject', { subjectId: 'tin-hoc' })
+  );
+  document.getElementById('btn-closing-subjects')?.addEventListener('click', () => switchView('subjects'));
+  document.getElementById('btn-closing-planner')?.addEventListener('click', () => switchView('planner'));
+
+  // Add Question Dialog wiring
+  const aqDialog = document.getElementById('add-question-dialog');
+  document.getElementById('add-q-close')?.addEventListener('click', () => aqDialog?.close());
+  document.getElementById('aq-cancel-btn')?.addEventListener('click', () => aqDialog?.close());
+  document.getElementById('aq-bulk-cancel')?.addEventListener('click', () => aqDialog?.close());
+
+  document.querySelectorAll('[data-aq-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchAddQTab(btn.dataset.aqTab));
   });
 
-  document.querySelectorAll('.segmented').forEach((seg) => {
-    const filterKey = seg.dataset.filter;
-    seg.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        seg.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
-        state.composer[filterKey] = btn.dataset.value;
-        updateComposerSummary();
+  document.getElementById('aq-type-select')?.addEventListener('change', syncAddQuestionTypeUI);
+  document.getElementById('aq-lesson-select')?.addEventListener('change', (e) => {
+    document.getElementById('aq-new-lesson-row').hidden = e.target.value !== '__new__';
+  });
+
+  document.getElementById('add-question-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const subjectId = aqDialog?.dataset.subjectId || state.activeSubjectId;
+    const sel = document.getElementById('aq-lesson-select');
+    const isNewLesson = sel.value === '__new__';
+
+    let lessonId = sel.value;
+    let lessonCode = sel.selectedOptions[0]?.dataset.code || 'Bài 1';
+    let lessonTitle = sel.selectedOptions[0]?.dataset.title || 'Bài học';
+
+    if (isNewLesson) {
+      lessonCode = document.getElementById('aq-new-lesson-code')?.value.trim();
+      lessonTitle = document.getElementById('aq-new-lesson-title')?.value.trim();
+      if (!lessonCode || !lessonTitle) {
+        setDialogStatus('aq-single-status', 'Vui lòng nhập mã bài và tên bài học mới.', true);
+        return;
+      }
+      lessonId = slugifyLessonId(subjectId, lessonCode);
+    }
+
+    const question = document.getElementById('aq-stem')?.value.trim();
+    const codeBlock = document.getElementById('aq-code')?.value.trim() || null;
+    const type = document.getElementById('aq-type-select')?.value || 'mcq';
+
+    if (!question) {
+      setDialogStatus('aq-single-status', 'Vui lòng nhập nội dung câu hỏi.', true);
+      return;
+    }
+
+    const baseObj = {
+      id: `custom-${subjectId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      subjectId,
+      lessonId,
+      lessonCode,
+      lessonTitle,
+      number: 999,
+      type,
+      question,
+      codeBlock,
+      tableHtml: null,
+      images: [],
+    };
+
+    if (type === 'mcq') {
+      const a = document.getElementById('aq-opt-a')?.value.trim();
+      const b = document.getElementById('aq-opt-b')?.value.trim();
+      const c = document.getElementById('aq-opt-c')?.value.trim();
+      const d = document.getElementById('aq-opt-d')?.value.trim();
+      if (!a || !b || !c || !d) {
+        setDialogStatus('aq-single-status', 'Vui lòng nhập đầy đủ 4 phương án A, B, C, D.', true);
+        return;
+      }
+      baseObj.level = document.getElementById('aq-level-select')?.value || 'B';
+      baseObj.options = [
+        { key: 'A', text: a, images: [] },
+        { key: 'B', text: b, images: [] },
+        { key: 'C', text: c, images: [] },
+        { key: 'D', text: d, images: [] },
+      ];
+      baseObj.answer = document.getElementById('aq-answer-select')?.value || 'A';
+      baseObj.explanation = document.getElementById('aq-explanation')?.value.trim() || '';
+    } else {
+      const statements = ['a', 'b', 'c', 'd'].map((k) => ({
+        key: k,
+        text: document.getElementById(`aq-tf-${k}-text`)?.value.trim() || '',
+        answer: document.getElementById(`aq-tf-${k}-ans`)?.value === 'true',
+        level: 'H',
+      }));
+      if (statements.some((s) => !s.text)) {
+        setDialogStatus('aq-single-status', 'Vui lòng nhập đầy đủ 4 phát biểu a, b, c, d.', true);
+        return;
+      }
+      baseObj.level = 'Mixed';
+      baseObj.statements = statements;
+    }
+
+    addCustomQuestion(baseObj);
+    refreshQuestionBank();
+    getSelectedLessonSet(subjectId).add(lessonId);
+    aqDialog?.close();
+    renderSubjectWorkspaceView();
+    showToast('Đã thêm câu hỏi mới vào môn học.');
+  });
+
+  document.getElementById('aq-bulk-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      document.getElementById('aq-bulk-json').value = text;
+    } catch {
+      setDialogStatus('aq-bulk-status', 'Không đọc được tệp JSON.', true);
+    }
+  });
+
+  document.getElementById('aq-bulk-import-btn')?.addEventListener('click', () => {
+    const subjectId = aqDialog?.dataset.subjectId || state.activeSubjectId;
+    const raw = document.getElementById('aq-bulk-json')?.value.trim();
+    if (!raw) {
+      setDialogStatus('aq-bulk-status', 'Hãy dán mảng JSON hoặc chọn tệp .json.', true);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.questions) ? parsed.questions : null;
+      if (!list) {
+        setDialogStatus('aq-bulk-status', 'JSON phải là một mảng câu hỏi `[...]` hoặc `{ "questions": [...] }`.', true);
+        return;
+      }
+      const normalized = list.map((q) => {
+        const sid = q.subjectId || subjectId;
+        const lCode = q.lessonCode || 'Bài 1';
+        const lTitle = q.lessonTitle || lCode;
+        return {
+          ...q,
+          subjectId: sid,
+          lessonId: q.lessonId || slugifyLessonId(sid, lCode),
+          lessonCode: lCode,
+          lessonTitle: lTitle,
+          codeBlock: q.codeBlock ?? null,
+          tableHtml: q.tableHtml ?? null,
+          images: Array.isArray(q.images) ? q.images : [],
+        };
       });
-    });
+      const res = importCustomQuestions(normalized);
+      if (!res.ok) {
+        setDialogStatus('aq-bulk-status', res.error || 'Không thể nhập dữ liệu.', true);
+        return;
+      }
+      refreshQuestionBank();
+      const lessons = getLessonsForSubject(subjectId, customQuestions);
+      state.selectedLessonIdsBySubject[subjectId] = new Set(lessons.map((l) => l.id));
+      renderSubjectWorkspaceView();
+      setDialogStatus('aq-bulk-status', `Đã nhập ${res.added} câu mới, cập nhật ${res.updated} câu (bỏ qua ${res.skipped}).`);
+      showToast(`Đã nhập ${res.added + res.updated} câu hỏi.`);
+    } catch {
+      setDialogStatus('aq-bulk-status', 'Cú pháp JSON không hợp lệ. Vui lòng kiểm tra dấu ngoặc/dấu phẩy.', true);
+    }
   });
 
-  const shuffleQ = document.getElementById('opt-shuffle-q');
-  const shuffleO = document.getElementById('opt-shuffle-o');
-  shuffleQ.checked = state.composer.shuffleQuestions;
-  shuffleO.checked = state.composer.shuffleOptions;
-  shuffleQ.addEventListener('change', () => {
-    state.composer.shuffleQuestions = shuffleQ.checked;
-    savePrefs({ shuffleQuestions: shuffleQ.checked, shuffleOptions: shuffleO.checked });
-  });
-  shuffleO.addEventListener('change', () => {
-    state.composer.shuffleOptions = shuffleO.checked;
-    savePrefs({ shuffleQuestions: shuffleQ.checked, shuffleOptions: shuffleO.checked });
-  });
-
-  document.getElementById('btn-start-custom')?.addEventListener('click', startCustomSession);
-
+  // Quiz interactions
   document.getElementById('question-card')?.addEventListener('click', (e) => {
     const zoomEl = e.target.closest('[data-zoom]');
     if (zoomEl) {
@@ -1244,9 +2555,7 @@ function bindEvents() {
       handleTfSelect(tfBtn.dataset.tfKey, tfBtn.dataset.tfVal === 'true');
       return;
     }
-    if (e.target.closest('#btn-check-tf')) {
-      handleTfCheck();
-    }
+    if (e.target.closest('#btn-check-tf')) handleTfCheck();
   });
 
   document.getElementById('palette-grid')?.addEventListener('click', (e) => {
@@ -1304,7 +2613,9 @@ function bindEvents() {
       if (!ok) return;
     }
     stopTimer();
-    switchView('home');
+    const targetSubj = state.session?.subjectId;
+    if (targetSubj) switchView('subject', { subjectId: targetSubj });
+    else switchView('subjects');
   });
 
   document.getElementById('lightbox-close')?.addEventListener('click', closeLightbox);
@@ -1318,7 +2629,7 @@ function bindEvents() {
       return;
     }
     if (state.view !== 'quiz' || !state.session || state.session.isSubmitted) return;
-    if (['INPUT', 'TEXTAREA', 'DIALOG'].includes(document.activeElement?.tagName)) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT', 'DIALOG'].includes(document.activeElement?.tagName)) return;
     if (document.getElementById('confirm-dialog')?.open) return;
 
     const key = e.key.toUpperCase();
@@ -1353,31 +2664,28 @@ function bindEvents() {
 
 // ===== BOOT =====
 function init() {
-  renderHeroStats();
-  renderLessonGrid();
-  updateComposerSummary();
-  updateBadges();
+  refreshQuestionBank();
   bindEvents();
-
-  // Respect direct hash URLs on load (#mistakes, #history)
-  const initialHash = window.location.hash.replace('#', '').trim();
-  if (initialHash === 'mistakes' || initialHash === 'history') {
-    switchView(initialHash, { pushHash: false });
-  } else {
-    history.replaceState({ view: 'home' }, '', '#home');
-  }
 
   heroScene = initHeroScene(document.getElementById('hero-canvas'));
   initSmoothScroll(({ scroll }) => {
-    if (heroScene) {
-      const vh = window.innerHeight || 1;
-      heroScene.setScroll(scroll / vh);
-    }
+    if (!heroScene || state.view !== 'home') return;
+    const homeEl = document.getElementById('view-home');
+    const maxScroll = Math.max(1, (homeEl?.scrollHeight || document.body.scrollHeight) - window.innerHeight);
+    heroScene.setScroll(Math.max(0, Math.min(1, scroll / maxScroll)));
   });
+
+  const initial = parseHash();
+  if (initial.view === 'quiz' || initial.view === 'results' || initial.view === 'home') {
+    history.replaceState({ view: 'home' }, '', '#home');
+    switchView('home', { pushHash: false });
+  } else {
+    switchView(initial.view, { subjectId: initial.subjectId, pushHash: false });
+  }
+
   initCustomCursor();
   bindMagneticButtons();
   animateHeroEntrance();
-  animateLessonCards();
 }
 
 init();
