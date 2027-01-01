@@ -50,24 +50,33 @@ import {
   gradeSession,
   formatDuration,
 } from './quizEngine.js';
-import { initHeroScene } from './heroScene.js';
+import { initConstellationMap, initChapterBurst } from './heroScene.js';
 import {
   initSmoothScroll,
   scrollToTop,
-  scrollToSelector,
   refreshScrollTrigger,
-  animateHeroEntrance,
-  initStoryScrubbing,
-  scrollToBeat,
-  playViewTransition,
+  initChapterThemeSync,
   animateViewSwap,
   animateQuestionCard,
-  initCustomCursor,
   bindMagneticButtons,
-  isReducedMotion,
 } from './effects.js';
 
-const DEFAULT_ACCENT = '#e5e8ef';
+const DEFAULT_ACCENT = '#ffffff';
+const CORE_SUBJECT_IDS = ['toan', 'vat-li', 'hoa-hoc', 'tieng-anh'];
+const MORE_SUBJECT_IDS = ['sinh-hoc', 'ngu-van', 'lich-su', 'gdqp-an'];
+
+const CONSTELLATION_LAYOUT = {
+  'tin-hoc': { x: 0.5, y: 0.44, rays: 28 },
+  toan: { x: 0.17, y: 0.28, rays: 22 },
+  'ngu-van': { x: 0.35, y: 0.17, rays: 15 },
+  'lich-su': { x: 0.65, y: 0.17, rays: 15 },
+  'vat-li': { x: 0.83, y: 0.28, rays: 20 },
+  'hoa-hoc': { x: 0.15, y: 0.64, rays: 18 },
+  'tieng-anh': { x: 0.85, y: 0.62, rays: 20 },
+  'sinh-hoc': { x: 0.29, y: 0.78, rays: 15 },
+  'gdqp-an': { x: 0.71, y: 0.78, rays: 14 },
+  planner: { x: 0.5, y: 0.79, rays: 22 },
+};
 
 // ===== MUTABLE APP DATA =====
 let customQuestions = getCustomQuestions();
@@ -99,10 +108,12 @@ const state = {
   lastResult: null,
   reviewFilter: 'all', // 'all' | 'wrong'
   timerId: null,
-  activeChapter: 0,
+  drawerOpen: false,
 };
 
-let heroScene = null;
+let constellationController = null;
+let burstControllers = [];
+let themeSyncCleanup = null;
 
 // ===== HELPERS =====
 function refreshQuestionBank() {
@@ -146,7 +157,7 @@ function hexToRgba(hex, alpha) {
   const clean = String(hex || DEFAULT_ACCENT).replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return `rgba(229, 232, 239, ${alpha})`;
+  if (Number.isNaN(num)) return `rgba(255, 255, 255, ${alpha})`;
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
@@ -157,16 +168,16 @@ function getContrastInk(hex) {
   const clean = String(hex || DEFAULT_ACCENT).replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return '#050507';
+  if (Number.isNaN(num)) return '#08122b';
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.58 ? '#050507' : '#f5f5f7';
+  return luminance > 0.58 ? '#08122b' : '#ffffff';
 }
 
 function subjectStyleVars(accent) {
-  return `--subject-accent:${accent};--subject-accent-soft:${hexToRgba(accent, 0.15)};--subject-accent-border:${hexToRgba(accent, 0.45)};--subject-accent-ink:${getContrastInk(accent)};`;
+  return `--subject-accent:${accent};--subject-accent-soft:${hexToRgba(accent, 0.16)};--subject-accent-border:${hexToRgba(accent, 0.48)};--subject-accent-ink:${getContrastInk(accent)};`;
 }
 
 function showToast(message) {
@@ -230,9 +241,13 @@ function askConfirm({ title = 'Xác nhận', message = '', confirmLabel = 'Xác 
 function setDocumentAccent(hex = DEFAULT_ACCENT) {
   const root = document.documentElement;
   root.style.setProperty('--accent', hex);
-  root.style.setProperty('--accent-soft', hexToRgba(hex, 0.12));
-  root.style.setProperty('--accent-border', hexToRgba(hex, 0.42));
+  root.style.setProperty('--accent-soft', hexToRgba(hex, 0.14));
+  root.style.setProperty('--accent-border', hexToRgba(hex, 0.45));
   root.style.setProperty('--accent-ink', getContrastInk(hex));
+}
+
+function setNavbarBg(bgHex) {
+  document.documentElement.style.setProperty('--nav-bg', bgHex || '#0824A8');
 }
 
 function updateBadges() {
@@ -242,8 +257,83 @@ function updateBadges() {
     navBadge.textContent = String(wrongCount);
     navBadge.classList.toggle('is-zero', wrongCount === 0);
   }
+  const histEl = document.getElementById('drawer-history-count');
+  if (histEl) histEl.textContent = String(getHistory().length);
+  const totalQEl = document.getElementById('drawer-total-questions');
+  if (totalQEl) totalQEl.textContent = `${allQuestions.length} câu hỏi`;
 }
 
+// ===== NAVIGATION DRAWER =====
+function renderDrawerSubjects() {
+  const list = document.getElementById('drawer-subjects-list');
+  if (!list) return;
+  list.innerHTML = SUBJECTS.map((s) => {
+    const sum = getSubjectSummary(s.id, customQuestions);
+    return `
+      <button type="button" class="drawer-subject-item" data-drawer-subject="${s.id}">
+        <span class="drawer-subject-name">
+          <span class="drawer-subject-dot" style="--dot-color:${s.accent}" aria-hidden="true"></span>
+          <span>${escapeHtml(s.name)}</span>
+        </span>
+        <span class="drawer-subject-cnt">${sum.totalCount}</span>
+      </button>
+    `;
+  }).join('');
+
+  list.querySelectorAll('[data-drawer-subject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!(await confirmLeaveQuizIfNeeded())) return;
+      closeNavDrawer();
+      navigateToView('subject', { subjectId: btn.dataset.drawerSubject });
+    });
+  });
+}
+
+function openNavDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggleBtn = document.getElementById('btn-menu-open');
+  if (!drawer || !backdrop) return;
+  renderDrawerSubjects();
+  updateBadges();
+  state.drawerOpen = true;
+  backdrop.hidden = false;
+  drawer.hidden = false;
+  requestAnimationFrame(() => drawer.classList.add('is-open'));
+  toggleBtn?.setAttribute('aria-expanded', 'true');
+  document.getElementById('btn-menu-close')?.focus();
+}
+
+function closeNavDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggleBtn = document.getElementById('btn-menu-open');
+  if (!drawer || !backdrop) return;
+  state.drawerOpen = false;
+  drawer.classList.remove('is-open');
+  backdrop.hidden = true;
+  toggleBtn?.setAttribute('aria-expanded', 'false');
+  setTimeout(() => {
+    if (!state.drawerOpen) drawer.hidden = true;
+  }, 280);
+}
+
+async function confirmLeaveQuizIfNeeded() {
+  if (state.view === 'quiz' && state.session && !state.session.isSubmitted) {
+    const ok = await askConfirm({
+      title: 'Thoát khỏi bài đang làm?',
+      message: 'Tiến độ của lượt này sẽ không được lưu vào lịch sử điểm.',
+      confirmLabel: 'Thoát',
+      cancelLabel: 'Làm tiếp',
+      danger: true,
+    });
+    if (!ok) return false;
+    stopTimer();
+  }
+  return true;
+}
+
+// ===== TIMER =====
 function stopTimer() {
   if (state.timerId) {
     clearInterval(state.timerId);
@@ -298,12 +388,68 @@ function parseHash() {
 }
 
 function navigateToView(nextView, opts = {}) {
-  const crossingPortal = nextView !== state.view && (nextView === 'home' || state.view === 'home');
-  if (crossingPortal) {
-    playViewTransition(() => switchView(nextView, opts));
-  } else {
-    switchView(nextView, opts);
+  switchView(nextView, opts);
+}
+
+function destroyHomeEffects() {
+  if (typeof themeSyncCleanup === 'function') {
+    themeSyncCleanup();
+    themeSyncCleanup = null;
   }
+  constellationController?.pause?.();
+}
+
+function mountHomeGraphics() {
+  const stage = document.getElementById('constellation-stage');
+  if (stage) {
+    const nodes = [
+      ...SUBJECTS.map((s) => {
+        const sum = getSubjectSummary(s.id, customQuestions);
+        const layout = CONSTELLATION_LAYOUT[s.id] || { x: 0.5, y: 0.5, rays: 16 };
+        return {
+          id: s.id,
+          label: s.name,
+          sublabel: `${sum.totalCount} câu`,
+          x: layout.x,
+          y: layout.y,
+          rays: layout.rays,
+          color: s.accent,
+        };
+      }),
+      {
+        id: 'planner',
+        label: 'Lịch tuần',
+        sublabel: 'T2–CN',
+        x: CONSTELLATION_LAYOUT.planner.x,
+        y: CONSTELLATION_LAYOUT.planner.y,
+        rays: CONSTELLATION_LAYOUT.planner.rays,
+        color: '#10b981',
+      },
+    ];
+
+    if (constellationController) {
+      constellationController.destroy?.();
+      constellationController = null;
+    }
+    constellationController = initConstellationMap(stage, nodes, {
+      onSelect: (id) => {
+        if (id === 'planner') navigateToView('planner');
+        else navigateToView('subject', { subjectId: id });
+      },
+      onHover: () => {},
+    });
+  }
+
+  // Mount lightweight 2D radial starbursts on each chapter opener
+  if (burstControllers.length) {
+    burstControllers.forEach((ctrl) => ctrl?.destroy?.());
+    burstControllers = [];
+  }
+  document.querySelectorAll('.chapter-burst-canvas').forEach((canvas) => {
+    const color = canvas.dataset.burstColor || '#38bdf8';
+    const ctrl = initChapterBurst(canvas, color);
+    if (ctrl) burstControllers.push(ctrl);
+  });
 }
 
 function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
@@ -318,7 +464,6 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
   const siteHeader = document.getElementById('site-header');
   if (siteHeader) {
     siteHeader.classList.toggle('is-workspace', !isHome);
-    if (!isHome) siteHeader.classList.remove('is-scrolled');
   }
 
   const nextHash = nextView === 'subject' ? `#subject/${state.activeSubjectId}` : `#${nextView}`;
@@ -333,30 +478,25 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
     if (!isHome) animateViewSwap(target);
   }
 
-  // Highlight nav item (both `subjects` and `subject` keep `9 Môn học` active)
+  // Highlight drawer link (both `subjects` and `subject` keep `9 Môn học` active)
   const navKey = nextView === 'subject' ? 'subjects' : nextView;
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  document.querySelectorAll('.drawer-link[data-nav]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.nav === navKey);
   });
 
-  const canvas = document.getElementById('hero-canvas');
   if (isHome) {
     setDocumentAccent(DEFAULT_ACCENT);
-    canvas?.classList.remove('is-hidden');
-    heroScene?.resume?.();
-    heroScene?.setActiveSubject?.(-1);
+    setNavbarBg('#0824A8');
     renderHomeView();
     scrollToTop(true);
-    initStoryScrubbing({
-      runwaySelector: '.story-runway',
-      onProgress: (p) => heroScene?.setProgress?.(p),
-      onChapterChange,
+    mountHomeGraphics();
+    themeSyncCleanup = initChapterThemeSync('.editions-chapter[data-theme-bg]', (bgHex) => {
+      if (state.view === 'home') setNavbarBg(bgHex);
     });
     refreshScrollTrigger();
   } else {
-    canvas?.classList.add('is-hidden');
-    heroScene?.setActiveSubject?.(-1);
-    heroScene?.pause?.();
+    destroyHomeEffects();
+    setNavbarBg('#060919');
     if (nextView === 'subject') {
       const subject = getSubjectById(state.activeSubjectId);
       setDocumentAccent(subject?.accent || DEFAULT_ACCENT);
@@ -399,94 +539,176 @@ function handleHashChange() {
   switchView(view, { subjectId, pushHash: false });
 }
 
-function onChapterChange(beatIdx) {
-  const safeBeat = Math.max(0, Math.min(3, Number(beatIdx) || 0));
-  state.activeChapter = safeBeat;
-
-  document.querySelectorAll('.story-beat').forEach((el) => {
-    el.classList.toggle('is-active', Number(el.dataset.beat) === safeBeat);
-  });
-
-  document.querySelectorAll('.beat-tick').forEach((tick) => {
-    const isAct = Number(tick.dataset.beatTarget) === safeBeat;
-    tick.classList.toggle('is-active', isAct);
-    tick.setAttribute('aria-selected', String(isAct));
-  });
-
-  const hudCount = document.getElementById('beat-hud-count');
-  if (hudCount) {
-    hudCount.textContent = `${String(safeBeat + 1).padStart(2, '0')} / 04`;
+// ===== HOME VIEW (Shopify Editions Multi-Chapter) =====
+function renderHomeHeroMeta() {
+  const tagline = document.getElementById('hero-tagline');
+  if (tagline) {
+    tagline.textContent = `Chín môn lớp 12 · Lịch tuần lặp lại · ${allQuestions.length} câu hỏi`;
   }
-
-  if (safeBeat !== 1) {
-    heroScene?.setActiveSubject?.(-1);
-  }
-  heroScene?.setChapter?.(safeBeat);
-}
-
-// ===== HOME VIEW (Pinned 4-Beat 3D Product Storytelling) =====
-function renderHomeStats() {
-  const tinSummary = getSubjectSummary('tin-hoc', customQuestions);
-  const telemetry = document.getElementById('hero-telemetry');
-  if (telemetry) {
-    telemetry.textContent = `${String(SUBJECTS.length).padStart(2, '0')} MÔN · ${allQuestions.length} CÂU · LỊCH TUẦN`;
-  }
-  const closingTinLabel = document.getElementById('btn-closing-tin-label');
-  if (closingTinLabel) {
-    closingTinLabel.textContent = `Tin học · ${tinSummary.totalCount} câu thật`;
+  const count = document.getElementById('constellation-count');
+  if (count) {
+    count.textContent = `${SUBJECTS.length + 1} cụm · ${allQuestions.length} câu hỏi`;
   }
 }
 
-function renderHomeSubjectShowcase() {
-  const container = document.getElementById('home-subject-showcase');
-  if (!container) return;
+function renderHomeTinChapter() {
+  const summary = getSubjectSummary('tin-hoc', customQuestions);
+  const lessons = getLessonsForSubject('tin-hoc', customQuestions);
 
-  container.innerHTML = SUBJECTS.map((subject, idx) => {
-    const sum = getSubjectSummary(subject.id, customQuestions);
-    const num = String(idx + 1).padStart(2, '0');
-    return `
-      <button
-        type="button"
-        class="subject-index-row"
-        role="listitem"
-        style="--row-accent:${subject.accent}"
-        data-open-subject="${subject.id}"
-        data-subject-index="${idx}"
-        data-accent="${subject.accent}"
-      >
-        <span class="idx-num">${num}</span>
-        <span class="idx-dot" aria-hidden="true"></span>
-        <span class="idx-name">
-          ${escapeHtml(subject.name)}
-          ${subject.hasFullBank ? '<span class="idx-full-tag">Đầy đủ</span>' : ''}
-        </span>
-        <span class="idx-count">${sum.totalCount} câu</span>
-        <span class="idx-arrow" aria-hidden="true">→</span>
-      </button>
+  const statsLine = document.getElementById('tin-stats-line');
+  if (statsLine) {
+    statsLine.innerHTML = `
+      <span>${summary.lessonCount} bài học</span>
+      <span aria-hidden="true">·</span>
+      <span>${summary.mcqCount} trắc nghiệm</span>
+      <span aria-hidden="true">·</span>
+      <span>${summary.tfCount} đúng/sai</span>
     `;
-  }).join('');
+  }
 
-  container.querySelectorAll('.subject-index-row').forEach((row) => {
-    const idx = Number(row.dataset.subjectIndex);
-    const accent = row.dataset.accent;
-    const activate = () => heroScene?.setActiveSubject?.(idx, accent);
-    const deactivate = () => heroScene?.setActiveSubject?.(-1);
+  const practiceAllBtn = document.getElementById('btn-tin-practice-all');
+  if (practiceAllBtn) {
+    practiceAllBtn.textContent = `Luyện ngay ${summary.totalCount} câu`;
+  }
 
-    row.addEventListener('mouseenter', activate);
-    row.addEventListener('focus', activate);
-    row.addEventListener('mouseleave', deactivate);
-    row.addEventListener('blur', deactivate);
-    row.addEventListener('click', () => {
-      heroScene?.setActiveSubject?.(-1);
-      navigateToView('subject', { subjectId: row.dataset.openSubject });
+  const badge = document.getElementById('tin-showcase-badge');
+  if (badge) badge.textContent = `${summary.totalCount} câu`;
+
+  const listEl = document.getElementById('home-tin-lessons');
+  if (!listEl) return;
+
+  listEl.innerHTML = lessons
+    .map(
+      (lesson) => `
+      <div class="tin-lesson-row">
+        <span class="tin-lesson-code">${escapeHtml(lesson.code)}</span>
+        <div class="tin-lesson-info">
+          <div class="tin-lesson-title" title="${escapeHtml(lesson.title)}">${escapeHtml(lesson.title)}</div>
+          <div class="tin-lesson-meta">${lesson.mcqCount} MCQ · ${lesson.tfCount} Đúng/Sai (${lesson.totalCount} câu)</div>
+        </div>
+        <button
+          type="button"
+          class="tin-lesson-btn"
+          data-home-tin-lesson="${escapeHtml(lesson.id)}"
+        >
+          Luyện bài này
+        </button>
+      </div>
+    `
+    )
+    .join('');
+
+  listEl.querySelectorAll('[data-home-tin-lesson]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const lessonId = btn.dataset.homeTinLesson;
+      const lesson = lessons.find((l) => l.id === lessonId);
+      if (!lesson) return;
+      launchSession({
+        subjectId: 'tin-hoc',
+        mode: 'practice',
+        lessonIds: [lesson.id],
+        type: 'all',
+        level: 'all',
+        count: 'all',
+        shuffleQuestions: state.composer.shuffleQuestions,
+        shuffleOptions: state.composer.shuffleOptions,
+        title: `${lesson.code}: ${lesson.title}`,
+      });
     });
   });
+}
 
-  container.addEventListener('mouseleave', () => heroScene?.setActiveSubject?.(-1));
+function renderHomeVioletChapter() {
+  const coreGrid = document.getElementById('home-core-subjects');
+  if (coreGrid) {
+    const coreSubjects = CORE_SUBJECT_IDS.map((id) => getSubjectById(id)).filter(Boolean);
+    coreGrid.innerHTML = coreSubjects
+      .map((subject) => {
+        const sum = getSubjectSummary(subject.id, customQuestions);
+        const lessons = getLessonsForSubject(subject.id, customQuestions);
+        return `
+          <article class="violet-card" style="--card-accent:${subject.accent}">
+            <div class="violet-mini-ui">
+              <div class="vui-top">
+                <span class="vui-subj-tag">
+                  <span class="vui-dot" aria-hidden="true"></span>
+                  <span>${escapeHtml(subject.name)} · Lớp 12</span>
+                </span>
+                <span class="vui-count">${sum.totalCount} câu · ${sum.lessonCount} bài</span>
+              </div>
+              <div class="vui-lessons">
+                ${lessons
+                  .slice(0, 3)
+                  .map(
+                    (l) => `
+                    <div class="vui-lesson-line">
+                      <span>${escapeHtml(l.code)}: ${escapeHtml(l.title)}</span>
+                      <span class="vui-lesson-pill">${l.totalCount} câu</span>
+                    </div>
+                  `
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="violet-card-body">
+              <h3>${escapeHtml(subject.name)}</h3>
+              <p>${escapeHtml(subject.tagline)}</p>
+              <button
+                type="button"
+                class="pill-mono pill-plum"
+                data-home-open-subject="${subject.id}"
+              >
+                Mở môn học
+              </button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    coreGrid.querySelectorAll('[data-home-open-subject]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigateToView('subject', { subjectId: btn.dataset.homeOpenSubject });
+      });
+    });
+  }
+
+  const moreRows = document.getElementById('home-more-subjects');
+  if (moreRows) {
+    const moreSubjects = MORE_SUBJECT_IDS.map((id) => getSubjectById(id)).filter(Boolean);
+    moreRows.innerHTML = moreSubjects
+      .map((subject, idx) => {
+        const sum = getSubjectSummary(subject.id, customQuestions);
+        return `
+          <div class="hairline-row" role="listitem">
+            <span class="hr-idx">${String(idx + 5).padStart(2, '0')}</span>
+            <span class="hr-title">${escapeHtml(subject.name)}</span>
+            <span class="hr-desc">${escapeHtml(subject.tagline)}</span>
+            <span class="hr-meta">${sum.lessonCount} bài · ${sum.totalCount} câu</span>
+            <button
+              type="button"
+              class="underlined-link"
+              data-home-open-subject="${subject.id}"
+            >
+              Mở môn học →
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    moreRows.querySelectorAll('[data-home-open-subject]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigateToView('subject', { subjectId: btn.dataset.homeOpenSubject });
+      });
+    });
+  }
 }
 
 function renderHomeTodayCard() {
   const container = document.getElementById('home-today-card');
+  const statsEl = document.getElementById('home-planner-stats');
   if (!container) return;
 
   const tasks = getTasks();
@@ -499,16 +721,25 @@ function renderHomeTodayCard() {
   const mm = String(activeDate.getMonth() + 1).padStart(2, '0');
 
   const todayTasks = getTasksForDate(tasks, todayDate);
+  const todayDone = todayTasks.filter((t) => isTaskCompletedOnDate(t, todayDate)).length;
   const tomorrowTasks = getTasksForDate(tasks, tomorrowDate);
+  const recurringCount = tasks.filter((t) => t.recurring).length;
+
+  if (statsEl) {
+    statsEl.innerHTML = `
+      <div class="pms-cell"><strong>${todayDone}/${todayTasks.length}</strong><span>Hôm nay</span></div>
+      <div class="pms-cell"><strong>${tomorrowTasks.length}</strong><span>Ngày mai</span></div>
+      <div class="pms-cell"><strong>${recurringCount}</strong><span>Lặp tuần</span></div>
+    `;
+  }
+
   const list = isTodayTab ? todayTasks : tomorrowTasks;
   const doneCount = list.filter((t) => isTaskCompletedOnDate(t, activeDate)).length;
   const ratio = list.length ? doneCount / list.length : 0;
 
   container.innerHTML = `
     <div class="today-card-head">
-      <div>
-        <h3>${isTodayTab ? 'Hôm nay' : 'Ngày mai'} · ${dd}/${mm}</h3>
-      </div>
+      <h3>${isTodayTab ? 'Hôm nay' : 'Ngày mai'} · ${dd}/${mm}</h3>
       <span class="today-card-meta">${doneCount}/${list.length} hoàn thành</span>
     </div>
 
@@ -546,8 +777,8 @@ function renderHomeTodayCard() {
                     <div class="task-body">
                       <div class="task-title">${escapeHtml(task.title)}</div>
                       <div class="task-tags">
-                        <span class="task-chip" style="--chip-color:${subj ? subj.accent : '#9aa2b4'}">
-                          <span class="task-chip-dot" aria-hidden="true"></span>
+                        <span class="task-chip">
+                          <span class="task-chip-dot" style="background:${subj ? subj.accent : '#64748b'}" aria-hidden="true"></span>
                           ${escapeHtml(subj ? subj.shortName : 'Chung')}
                         </span>
                         ${task.recurring ? '<span class="task-chip is-recurring">Lặp hàng tuần</span>' : ''}
@@ -566,14 +797,14 @@ function renderHomeTodayCard() {
         <input
           type="text"
           id="home-quick-task-title"
-          class="studio-input"
+          class="quick-input"
           placeholder="Thêm nhanh việc cần làm (${isTodayTab ? 'Hôm nay' : 'Ngày mai'})..."
           required
         />
-        <button type="submit" class="btn-primary">Thêm</button>
+        <button type="submit" class="quick-submit">Thêm</button>
       </div>
       <div class="quick-add-row">
-        <select id="home-quick-task-subject" class="studio-input" aria-label="Chọn môn học">
+        <select id="home-quick-task-subject" class="quick-input" aria-label="Chọn môn học">
           <option value="">Chung (không gắn môn)</option>
           ${SUBJECTS.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
         </select>
@@ -591,13 +822,11 @@ function renderHomeTodayCard() {
   container.querySelectorAll('[data-home-toggle-task]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.homeToggleTask;
-      const tasksNow = getTasks();
-      const target = tasksNow.find((t) => t.id === id);
+      const target = getTasks().find((t) => t.id === id);
       if (!target) return;
       const updated = toggleTaskOnDate(target, activeDate);
       updateTask(id, { completions: updated.completions });
       renderHomeTodayCard();
-      renderHomeStats();
     });
   });
 
@@ -615,15 +844,55 @@ function renderHomeTodayCard() {
     });
     addTask(newTask);
     renderHomeTodayCard();
-    renderHomeStats();
     showToast(`Đã thêm vào ${isTodayTab ? 'Hôm nay' : 'Ngày mai'}.`);
   });
 }
 
+function renderHomeMidnightChapter() {
+  const rows = document.getElementById('home-tools-rows');
+  if (!rows) return;
+
+  const wrongCount = getWrongIds().filter((id) => questionsById.has(id)).length;
+  const histCount = getHistory().length;
+  const taskCount = getTasks().length;
+
+  rows.innerHTML = `
+    <div class="hairline-row" role="listitem">
+      <span class="hr-idx">01</span>
+      <span class="hr-title">Ôn câu sai</span>
+      <span class="hr-desc">Gom tự động những câu làm sai theo từng môn và từng bài. Trả lời đúng sẽ tự gỡ khỏi danh sách.</span>
+      <span class="hr-meta">${wrongCount} câu đang chờ</span>
+      <button type="button" class="underlined-link" id="btn-home-row-mistakes">Vào ôn câu sai →</button>
+    </div>
+
+    <div class="hairline-row" role="listitem">
+      <span class="hr-idx">02</span>
+      <span class="hr-title">Lịch sử điểm</span>
+      <span class="hr-desc">Xem lại toàn bộ các lượt luyện tập, thi thử THPT 2025, độ chính xác và thời gian hoàn thành.</span>
+      <span class="hr-meta">${histCount} lượt đã lưu</span>
+      <button type="button" class="underlined-link" id="btn-home-row-history">Xem lịch sử →</button>
+    </div>
+
+    <div class="hairline-row" role="listitem">
+      <span class="hr-idx">03</span>
+      <span class="hr-title">Sao lưu / Khôi phục .json</span>
+      <span class="hr-desc">Xuất toàn bộ lịch tuần, câu hỏi tự thêm, danh sách câu sai và lịch sử ra tệp JSON dự phòng an toàn.</span>
+      <span class="hr-meta">${taskCount} nhiệm vụ · ${customQuestions.length} câu tự thêm</span>
+      <button type="button" class="underlined-link" id="btn-home-row-backup">Mở sao lưu JSON →</button>
+    </div>
+  `;
+
+  document.getElementById('btn-home-row-mistakes')?.addEventListener('click', () => navigateToView('mistakes'));
+  document.getElementById('btn-home-row-history')?.addEventListener('click', () => navigateToView('history'));
+  document.getElementById('btn-home-row-backup')?.addEventListener('click', openBackupDialog);
+}
+
 function renderHomeView() {
-  renderHomeStats();
-  renderHomeSubjectShowcase();
+  renderHomeHeroMeta();
+  renderHomeTinChapter();
+  renderHomeVioletChapter();
   renderHomeTodayCard();
+  renderHomeMidnightChapter();
 }
 
 // ===== 9 SUBJECTS HUB VIEW =====
@@ -642,7 +911,6 @@ function renderSubjectsHubView() {
     const sum = getSubjectSummary(subject.id, customQuestions);
     const wrongCount = qs.filter((q) => wrongSet.has(q.id)).length;
     const customCount = customQuestions.filter((q) => q.subjectId === subject.id).length;
-    const practicedLessons = lessons.filter((l) => stats[l.id]).length;
     const avgBest = lessons.length
       ? Math.round(lessons.reduce((a, l) => a + (stats[l.id]?.bestPercent || 0), 0) / lessons.length)
       : 0;
@@ -652,7 +920,6 @@ function renderSubjectsHubView() {
       sum,
       wrongCount,
       customCount,
-      practicedLessons,
       avgBest,
     };
   });
@@ -832,7 +1099,7 @@ function renderSubjectWorkspaceView() {
 
       <div class="section-head" style="margin-bottom:20px">
         <div>
-          <h3 class="composer-title" style="font-size:1.4rem">Bài học / Chuyên đề</h3>
+          <h3 class="composer-title" style="font-size:1.35rem">Bài học / Chuyên đề</h3>
           <p class="section-desc">Bấm “Luyện bài này” để ôn ngay hoặc chọn nhiều bài để ghép đề bên dưới.</p>
         </div>
         <div class="section-tools">
@@ -1170,7 +1437,7 @@ function renderPlannerView() {
         <div class="planner-stat-label">Hôm nay</div>
         <div class="planner-stat-val">${todayDone}/${todayTasks.length}</div>
         <div class="progress-track">
-          <div class="progress-fill" style="--progress:${todayRatio}"></div>
+          <div class="progress-fill" style="--progress:${todayRatio};background:#34d399"></div>
         </div>
       </div>
 
@@ -1246,7 +1513,6 @@ function renderPlannerView() {
         : ''
     }
 
-    <!-- Mobile Day Tabs -->
     <div class="mobile-day-tabs" role="tablist" aria-label="Chọn ngày trong tuần">
       ${weekDays
         .map((day) => {
@@ -1262,7 +1528,6 @@ function renderPlannerView() {
         .join('')}
     </div>
 
-    <!-- 7-Day Studio Grid -->
     <div class="week-grid">
       ${weekDays
         .map((day) => {
@@ -1925,7 +2190,7 @@ function renderResultsView() {
 
     <div class="section-head" style="margin-bottom:18px">
       <div>
-        <h3 style="margin:0;font-family:var(--font-display);font-size:1.35rem">Xem lại bài làm</h3>
+        <h3 style="margin:0;font-family:var(--font-display);font-size:1.35rem;font-weight:500">Xem lại bài làm</h3>
       </div>
       <div class="section-tools">
         <button class="chip-btn ${state.reviewFilter === 'all' ? 'is-active' : ''}" data-rfilter="all" type="button">Tất cả (${r.details.length})</button>
@@ -1974,7 +2239,7 @@ function renderResultsView() {
   });
 }
 
-// ===== MISTAKES VIEW (with per-subject filtering!) =====
+// ===== MISTAKES VIEW =====
 function renderMistakesView() {
   const container = document.getElementById('mistakes-content');
   if (!container) return;
@@ -1984,6 +2249,7 @@ function renderMistakesView() {
     container.innerHTML = `
       <div class="section-head">
         <div>
+          <span class="section-kicker">ÔN TẬP</span>
           <h2 class="section-title">Ôn câu sai</h2>
         </div>
       </div>
@@ -2032,6 +2298,7 @@ function renderMistakesView() {
   container.innerHTML = `
     <div class="section-head">
       <div>
+        <span class="section-kicker">CẦN ÔN LẠI</span>
         <h2 class="section-title">Ôn câu sai (${wrongIdsAll.length} câu)</h2>
         <p class="section-desc">Trả lời đúng trong chế độ Ôn câu sai sẽ tự động gỡ câu đó khỏi danh sách.</p>
       </div>
@@ -2155,6 +2422,7 @@ function renderHistoryView() {
     container.innerHTML = `
       <div class="section-head">
         <div>
+          <span class="section-kicker">KẾT QUẢ</span>
           <h2 class="section-title">Lịch sử làm bài</h2>
         </div>
       </div>
@@ -2171,6 +2439,7 @@ function renderHistoryView() {
   container.innerHTML = `
     <div class="section-head">
       <div>
+        <span class="section-kicker">KẾT QUẢ</span>
         <h2 class="section-title">Lịch sử làm bài</h2>
         <p class="section-desc">Lưu ${history.length} lượt làm bài gần nhất trên trình duyệt của bạn.</p>
       </div>
@@ -2213,12 +2482,14 @@ function renderHistoryView() {
     if (!ok) return;
     clearHistory();
     renderHistoryView();
+    updateBadges();
     showToast('Đã xóa lịch sử làm bài.');
   });
 }
 
 // ===== BACKUP DIALOG =====
 function openBackupDialog() {
+  closeNavDrawer();
   const dialog = document.getElementById('backup-dialog');
   const statsBox = document.getElementById('backup-stats');
   const statusEl = document.getElementById('backup-status');
@@ -2287,7 +2558,6 @@ function openAddQuestionDialog(subjectId) {
   document.getElementById('aq-bulk-status').hidden = true;
   syncAddQuestionTypeUI();
 
-  // Default to Single tab
   switchAddQTab('single');
   dialog.showModal();
 }
@@ -2329,44 +2599,66 @@ function closeLightbox() {
 
 // ===== EVENT WIRING =====
 function bindEvents() {
-  window.addEventListener(
-    'scroll',
-    () => {
-      document.getElementById('site-header')?.classList.toggle('is-scrolled', window.scrollY > 24);
-    },
-    { passive: true }
-  );
-
   window.addEventListener('hashchange', handleHashChange);
 
-  // Header & Nav
+  // Header CTAs & Drawer Toggle
+  document.getElementById('btn-nav-enter')?.addEventListener('click', async () => {
+    if (!(await confirmLeaveQuizIfNeeded())) return;
+    closeNavDrawer();
+    navigateToView('subjects');
+  });
+
+  document.getElementById('btn-menu-open')?.addEventListener('click', openNavDrawer);
+  document.getElementById('btn-menu-close')?.addEventListener('click', closeNavDrawer);
+  document.getElementById('drawer-backdrop')?.addEventListener('click', closeNavDrawer);
+
+  // Brand & Drawer Nav buttons
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (state.view === 'quiz' && state.session && !state.session.isSubmitted) {
-        const ok = await askConfirm({
-          title: 'Thoát khỏi bài đang làm?',
-          message: 'Tiến độ của lượt này sẽ không được lưu vào lịch sử điểm.',
-          confirmLabel: 'Thoát',
-          cancelLabel: 'Làm tiếp',
-          danger: true,
-        });
-        if (!ok) return;
-        stopTimer();
-      }
+      if (!(await confirmLeaveQuizIfNeeded())) return;
+      closeNavDrawer();
       navigateToView(btn.dataset.nav);
     });
   });
 
-  // Beat HUD navigation ticks
-  document.querySelectorAll('.beat-tick').forEach((tick) => {
-    tick.addEventListener('click', () => {
-      const targetBeat = Number(tick.dataset.beatTarget);
-      if (Number.isFinite(targetBeat)) {
-        scrollToBeat(targetBeat);
-      }
+  // Home Chapter CTAs
+  document.getElementById('btn-tin-practice-all')?.addEventListener('click', () => {
+    const lessons = getLessonsForSubject('tin-hoc', customQuestions);
+    launchSession({
+      subjectId: 'tin-hoc',
+      mode: 'practice',
+      lessonIds: lessons.map((l) => l.id),
+      type: 'all',
+      level: 'all',
+      count: 'all',
+      shuffleQuestions: state.composer.shuffleQuestions,
+      shuffleOptions: state.composer.shuffleOptions,
+      title: 'Tổng hợp Tin học 12 HKI',
     });
   });
 
+  document.getElementById('btn-tin-mock-exam')?.addEventListener('click', () => {
+    const lessons = getLessonsForSubject('tin-hoc', customQuestions);
+    launchSession({
+      subjectId: 'tin-hoc',
+      mode: 'exam',
+      lessonIds: lessons.map((l) => l.id),
+      type: 'all',
+      level: 'all',
+      count: '20',
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      title: 'Thi thử tổng hợp · Tin học 12',
+    });
+  });
+
+  document.getElementById('btn-tin-open-ws')?.addEventListener('click', () =>
+    navigateToView('subject', { subjectId: 'tin-hoc' })
+  );
+  document.getElementById('btn-violet-all-subjects')?.addEventListener('click', () => navigateToView('subjects'));
+  document.getElementById('btn-chapter-open-planner')?.addEventListener('click', () => navigateToView('planner'));
+
+  // Backup dialog
   document.getElementById('btn-open-backup')?.addEventListener('click', openBackupDialog);
   document.getElementById('backup-dialog-close')?.addEventListener('click', () => {
     document.getElementById('backup-dialog')?.close();
@@ -2398,7 +2690,10 @@ function bindEvents() {
       }
       refreshQuestionBank();
       updateBadges();
-      if (state.view === 'home') renderHomeView();
+      if (state.view === 'home') {
+        renderHomeView();
+        mountHomeGraphics();
+      }
       if (state.view === 'subjects') renderSubjectsHubView();
       if (state.view === 'subject') renderSubjectWorkspaceView();
       if (state.view === 'planner') renderPlannerView();
@@ -2413,23 +2708,6 @@ function bindEvents() {
       setDialogStatus('backup-status', 'Không thể đọc tệp JSON. Vui lòng kiểm tra lại định dạng.', true);
     }
   });
-
-  // Home CTAs
-  document.getElementById('btn-hero-subjects')?.addEventListener('click', () => navigateToView('subjects'));
-  document.getElementById('btn-hero-today')?.addEventListener('click', () => {
-    if (window.innerWidth >= 900 && !isReducedMotion()) {
-      scrollToBeat(2);
-    } else {
-      scrollToSelector('#home-planner-chapter');
-    }
-  });
-  document.getElementById('btn-chapter-all-subjects')?.addEventListener('click', () => navigateToView('subjects'));
-  document.getElementById('btn-chapter-open-planner')?.addEventListener('click', () => navigateToView('planner'));
-  document.getElementById('btn-closing-tin')?.addEventListener('click', () =>
-    navigateToView('subject', { subjectId: 'tin-hoc' })
-  );
-  document.getElementById('btn-closing-subjects')?.addEventListener('click', () => navigateToView('subjects'));
-  document.getElementById('btn-closing-planner')?.addEventListener('click', () => navigateToView('planner'));
 
   // Add Question Dialog wiring
   const aqDialog = document.getElementById('add-question-dialog');
@@ -2524,6 +2802,7 @@ function bindEvents() {
 
     addCustomQuestion(baseObj);
     refreshQuestionBank();
+    updateBadges();
     getSelectedLessonSet(subjectId).add(lessonId);
     aqDialog?.close();
     renderSubjectWorkspaceView();
@@ -2577,6 +2856,7 @@ function bindEvents() {
         return;
       }
       refreshQuestionBank();
+      updateBadges();
       const lessons = getLessonsForSubject(subjectId, customQuestions);
       state.selectedLessonIdsBySubject[subjectId] = new Set(lessons.map((l) => l.id));
       renderSubjectWorkspaceView();
@@ -2652,17 +2932,7 @@ function bindEvents() {
   });
 
   document.getElementById('btn-exit-quiz')?.addEventListener('click', async () => {
-    if (state.session && !state.session.isSubmitted) {
-      const ok = await askConfirm({
-        title: 'Thoát khỏi bài đang làm?',
-        message: 'Tiến độ của lượt này sẽ không được lưu vào lịch sử điểm.',
-        confirmLabel: 'Thoát',
-        cancelLabel: 'Làm tiếp',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    stopTimer();
+    if (!(await confirmLeaveQuizIfNeeded())) return;
     const targetSubj = state.session?.subjectId;
     if (targetSubj) switchView('subject', { subjectId: targetSubj });
     else switchView('subjects');
@@ -2675,6 +2945,10 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (state.drawerOpen) {
+        closeNavDrawer();
+        return;
+      }
       closeLightbox();
       return;
     }
@@ -2716,8 +2990,6 @@ function bindEvents() {
 function init() {
   refreshQuestionBank();
   bindEvents();
-
-  heroScene = initHeroScene(document.getElementById('hero-canvas'));
   initSmoothScroll();
 
   const initial = parseHash();
@@ -2728,9 +3000,7 @@ function init() {
     switchView(initial.view, { subjectId: initial.subjectId, pushHash: false });
   }
 
-  initCustomCursor();
   bindMagneticButtons();
-  animateHeroEntrance();
 }
 
 init();

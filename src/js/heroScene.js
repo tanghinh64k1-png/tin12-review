@@ -1,535 +1,668 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-const DEEP_CARBON = 0x050507;
-const PLATINUM_SILVER = '#e4e7ee';
-const FRESNEL_SILVER = '#e8ecf4';
-const TITANIUM_BASE = '#c8cdd6';
-const ALUMINUM_BEZEL = '#cfd4dd';
-const BLADE_COUNT = 9;
-const DAY_COUNT = 7;
-const ACTIVE_BLADE_EXTEND = 0.55;
-
-// Beat canonical progress hints (used only if setChapter is called before setProgress)
-const BEAT_PROGRESS = [0.0, 0.42, 0.68, 0.96];
-
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
+const DEFAULT_COLOR = '#38bdf8';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
 
-function smoothstep(edge0, edge1, x) {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
+function lerp(a, b, t) {
+  return a + (b - a) * t;
 }
 
-function createNoopController() {
-  return {
-    pause() {},
-    resume() {},
-    setProgress() {},
-    setChapter() {},
-    setActiveSubject() {},
-    setAccent() {},
-    destroy() {},
-  };
+function isReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 /**
- * Computes responsive horizontal stage offset so the Chrono-Codex stays cleanly
- * inside the open side of the viewport on both ultrawide and narrow laptops.
+ * Deterministic PRNG so starburst ray layouts stay crisp and reproducible per node.
  */
-function getStageXScale(width, height) {
-  const aspect = width / Math.max(1, height);
-  if (width < 900) return 0.35;
-  if (aspect < 1.38) return 0.72;
-  if (aspect < 1.55) return 0.88;
-  return 1.0;
-}
-
-/**
- * High-contrast curved studio softbox PMREM environment.
- * Gives brushed titanium and smoked glass crisp liquid-silver specular streaks.
- */
-function createStudioEnvTexture(renderer) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x040507);
-
-  const disposables = [];
-  const trackGeo = (g) => {
-    disposables.push(g);
-    return g;
-  };
-  const trackMat = (m) => {
-    disposables.push(m);
-    return m;
-  };
-
-  // Studio enclosure shell: cool graphite top fading to near-black floor absorber
-  const domeGeo = trackGeo(new THREE.SphereGeometry(18, 32, 20));
-  const domeMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0x07080b, side: THREE.BackSide })
-  );
-  envScene.add(new THREE.Mesh(domeGeo, domeMat));
-
-  // Deep dark floor absorber underneath to carve dramatic metallic contrast
-  const floorGeo = trackGeo(new THREE.CircleGeometry(18, 48));
-  const floorMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x020203 }));
-  const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -7.5;
-  envScene.add(floor);
-
-  const makeStrip = (w, h, r, g, b, px, py, pz, lx = 0, ly = 0, lz = 0) => {
-    const geo = trackGeo(new THREE.PlaneGeometry(w, h));
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(r, g, b),
-        side: THREE.DoubleSide,
-      })
-    );
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(px, py, pz);
-    mesh.lookAt(lx, ly, lz);
-    envScene.add(mesh);
-    return mesh;
-  };
-
-  // Curved overhead elongated softbox strip (signature liquid-silver top highlight)
-  const arcGeo = trackGeo(
-    new THREE.CylinderGeometry(11.5, 11.5, 2.4, 48, 1, true, -Math.PI * 0.42, Math.PI * 0.84)
-  );
-  const arcMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.9, 3.05, 3.35),
-      side: THREE.BackSide,
-    })
-  );
-  const overheadArc = new THREE.Mesh(arcGeo, arcMat);
-  overheadArc.rotation.z = Math.PI * 0.5;
-  overheadArc.rotation.y = Math.PI * 0.08;
-  overheadArc.position.set(0, 1.2, 0.5);
-  envScene.add(overheadArc);
-
-  // Secondary softer overhead halo flanking the bright strip
-  const haloGeo = trackGeo(new THREE.PlaneGeometry(18, 4.6));
-  const haloMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.55, 0.59, 0.68),
-      side: THREE.DoubleSide,
-    })
-  );
-  const halo = new THREE.Mesh(haloGeo, haloMat);
-  halo.position.set(0, 10.2, 2.0);
-  halo.lookAt(0, 0, 0);
-  envScene.add(halo);
-
-  // Cool silver front-right key strip
-  makeStrip(4.2, 12.0, 2.35, 2.42, 2.58, 9.5, 3.2, 7.2);
-
-  // Crisp left grazing rim strip
-  makeStrip(1.8, 13.0, 2.05, 2.18, 2.4, -10.5, 1.6, 2.8);
-
-  // Narrow rear-top razor rim strip
-  makeStrip(14.0, 1.15, 2.6, 2.75, 3.05, 0.0, 6.2, -9.8);
-
-  // Subtle rear-left silver kicker
-  makeStrip(2.8, 9.0, 1.15, 1.22, 1.38, -7.2, -2.5, -8.2);
-
-  // Gentle cool fill card so dark chamfers retain depth
-  makeStrip(9.0, 5.5, 0.34, 0.37, 0.44, -8.5, -1.2, 6.5);
-
-  // Subtle lower bounce strip for underside bevel readability
-  makeStrip(12.0, 2.2, 0.28, 0.31, 0.36, 0.8, -6.2, 5.6);
-
-  const renderTarget = pmrem.fromScene(envScene, 0.025);
-
-  for (let i = 0; i < disposables.length; i++) {
-    disposables[i].dispose();
+function createSeededRandom(seedInput) {
+  let seed = 2166136261 >>> 0;
+  const str = String(seedInput ?? 'node');
+  for (let i = 0; i < str.length; i++) {
+    seed ^= str.charCodeAt(i);
+    seed = Math.imul(seed, 16777619) >>> 0;
   }
-  pmrem.dispose();
-
-  return renderTarget;
-}
-
-/**
- * Generates procedural horizontal brushed-titanium normal & roughness maps
- * on offscreen canvases so metal surfaces read as machined hardware.
- */
-function createBrushedTitaniumTextures(maxAnisotropy) {
-  const size = 512;
-  const heightField = new Float32Array(size * size);
-
-  // Deterministic pseudo-random generator for stable grain pattern
-  let seed = 133791;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+}
 
-  // Base subtle row bands mimicking lathe/mill feed lines
-  for (let y = 0; y < size; y++) {
-    const rowWave =
-      Math.sin((y / size) * Math.PI * 2 * 11) * 0.09 +
-      Math.sin((y / size) * Math.PI * 2 * 37) * 0.05 +
-      (rand() - 0.5) * 0.12;
-    const rowOffset = y * size;
-    for (let x = 0; x < size; x++) {
-      heightField[rowOffset + x] = 0.5 + rowWave;
-    }
+function parseHexRgb(hex) {
+  const c = new THREE.Color();
+  try {
+    c.set(hex || DEFAULT_COLOR);
+  } catch {
+    c.set(DEFAULT_COLOR);
   }
+  return c;
+}
 
-  // Fine elongated horizontal brushed streaks (wrapping seamlessly across edges)
-  const streakCount = 4600;
-  for (let i = 0; i < streakCount; i++) {
-    const y = Math.floor(rand() * size);
-    const startX = Math.floor(rand() * size);
-    const len = 36 + Math.floor(rand() * 210);
-    const amp = (rand() - 0.5) * 0.34;
-    const rowOffset = y * size;
-    for (let k = 0; k < len; k++) {
-      const fade = Math.sin((k / len) * Math.PI);
-      const x = (startX + k) % size;
-      heightField[rowOffset + x] += amp * fade;
-    }
-  }
-
-  // Roughness canvas (values 188..255 so base roughness 0.22 stays machined ~0.16..0.22)
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const roughCtx = roughCanvas.getContext('2d');
-  const roughImg = roughCtx.createImageData(size, size);
-
-  // Normal canvas derived from finite differences of height field
-  const normalCanvas = document.createElement('canvas');
-  normalCanvas.width = size;
-  normalCanvas.height = size;
-  const normalCtx = normalCanvas.getContext('2d');
-  const normalImg = normalCtx.createImageData(size, size);
-
-  const normalStrength = 1.65;
-  for (let y = 0; y < size; y++) {
-    const ym = (y - 1 + size) % size;
-    const yp = (y + 1) % size;
-    for (let x = 0; x < size; x++) {
-      const xm = (x - 1 + size) % size;
-      const xp = (x + 1) % size;
-      const idx = y * size + x;
-      const h = clamp(heightField[idx], 0, 1);
-
-      const roughByte = Math.round(lerp(186, 255, 1.0 - h * 0.72));
-      const p = idx * 4;
-      roughImg.data[p] = roughByte;
-      roughImg.data[p + 1] = roughByte;
-      roughImg.data[p + 2] = roughByte;
-      roughImg.data[p + 3] = 255;
-
-      const dX = (heightField[y * size + xp] - heightField[y * size + xm]) * normalStrength;
-      const dY = (heightField[yp * size + x] - heightField[ym * size + x]) * normalStrength;
-      const invLen = 1 / Math.sqrt(dX * dX + dY * dY + 1);
-      normalImg.data[p] = Math.round((-dX * invLen * 0.5 + 0.5) * 255);
-      normalImg.data[p + 1] = Math.round((-dY * invLen * 0.5 + 0.5) * 255);
-      normalImg.data[p + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
-      normalImg.data[p + 3] = 255;
-    }
-  }
-
-  roughCtx.putImageData(roughImg, 0, 0);
-  normalCtx.putImageData(normalImg, 0, 0);
-
-  const aniso = Math.min(8, maxAnisotropy || 1);
-
-  const normalMap = new THREE.CanvasTexture(normalCanvas);
-  normalMap.wrapS = THREE.RepeatWrapping;
-  normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(1.4, 1.4);
-  normalMap.anisotropy = aniso;
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = THREE.RepeatWrapping;
-  roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(1.4, 1.4);
-  roughnessMap.anisotropy = aniso;
-
-  // Separate repeat for circumferential bezel ring
-  const bezelNormalMap = new THREE.CanvasTexture(normalCanvas);
-  bezelNormalMap.wrapS = THREE.RepeatWrapping;
-  bezelNormalMap.wrapT = THREE.RepeatWrapping;
-  bezelNormalMap.repeat.set(6, 1.2);
-  bezelNormalMap.anisotropy = aniso;
-
-  const bezelRoughnessMap = new THREE.CanvasTexture(roughCanvas);
-  bezelRoughnessMap.wrapS = THREE.RepeatWrapping;
-  bezelRoughnessMap.wrapT = THREE.RepeatWrapping;
-  bezelRoughnessMap.repeat.set(6, 1.2);
-  bezelRoughnessMap.anisotropy = aniso;
-
-  return { normalMap, roughnessMap, bezelNormalMap, bezelRoughnessMap };
+function colorToRgba(hex, alpha) {
+  const c = parseHexRgb(hex);
+  const r = Math.round(c.r * 255);
+  const g = Math.round(c.g * 255);
+  const b = Math.round(c.b * 255);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 /**
- * Generates a micro-engraved 01..09 label decal texture for each machined blade.
+ * Builds a clean connected nearest-neighbor filament graph between constellation nodes.
  */
-function createBladeLabelTexture(index) {
-  const w = 256;
-  const h = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
+function buildConstellationEdges(nodes, aspect = 1.8) {
+  const n = nodes.length;
+  if (n < 2) return [];
 
-  ctx.clearRect(0, 0, w, h);
+  const edgeSet = new Set();
+  const edges = [];
 
-  const num = String(index + 1).padStart(2, '0');
+  const addEdge = (a, b) => {
+    if (a === b) return;
+    const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+    if (edgeSet.has(key)) return;
+    edgeSet.add(key);
+    edges.push([a, b]);
+  };
 
-  // Subtle recessed engraving shadow
-  ctx.font = '600 58px "JetBrains Mono", "SF Mono", "Consolas", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(10, 12, 16, 0.72)';
-  ctx.fillText(num, w * 0.56, h * 0.52 + 2);
+  const dist2 = (i, j) => {
+    const dx = (nodes[i].x - nodes[j].x) * aspect;
+    const dy = nodes[i].y - nodes[j].y;
+    return dx * dx + dy * dy;
+  };
 
-  // Crisp platinum engraved numeral
-  ctx.fillStyle = 'rgba(232, 237, 245, 0.90)';
-  ctx.fillText(num, w * 0.56, h * 0.52);
+  // Connect each node to its 2 nearest neighbors
+  for (let i = 0; i < n; i++) {
+    const ranked = [];
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      ranked.push({ j, d: dist2(i, j) });
+    }
+    ranked.sort((a, b) => a.d - b.d);
+    const count = Math.min(2, ranked.length);
+    for (let k = 0; k < count; k++) {
+      addEdge(i, ranked[k].j);
+    }
+  }
 
-  // Precision hairline rule and index tick
-  ctx.strokeStyle = 'rgba(220, 226, 236, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(22, h * 0.52);
-  ctx.lineTo(66, h * 0.52);
-  ctx.stroke();
+  // Ensure the whole graph forms a single connected constellation component
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
 
-  ctx.fillStyle = 'rgba(228, 232, 240, 0.78)';
-  ctx.fillRect(22, h * 0.52 - 12, 3, 24);
+  edges.forEach(([a, b]) => union(a, b));
 
-  // Corner registration ticks
-  ctx.fillStyle = 'rgba(210, 216, 226, 0.34)';
-  ctx.fillRect(w - 30, 18, 12, 2);
-  ctx.fillRect(w - 20, 18, 2, 12);
-  ctx.fillRect(w - 30, h - 20, 12, 2);
-  ctx.fillRect(w - 20, h - 30, 2, 12);
+  while (true) {
+    const root0 = find(0);
+    let bestEdge = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (find(i) === root0) continue;
+      for (let j = 0; j < n; j++) {
+        if (find(j) !== root0) continue;
+        const d = dist2(i, j);
+        if (d < bestDist) {
+          bestDist = d;
+          bestEdge = [i, j];
+        }
+      }
+    }
+    if (!bestEdge) break;
+    addEdge(bestEdge[0], bestEdge[1]);
+    union(bestEdge[0], bestEdge[1]);
+  }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return edges;
 }
 
 /**
- * Soft radial sprite texture for minimal cool-silver atmospheric dust motes.
+ * Generates deterministic ray descriptors for one starburst node.
  */
-function createDustSpriteTexture() {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(236, 240, 248, 0.95)');
-  grad.addColorStop(0.35, 'rgba(205, 212, 224, 0.48)');
-  grad.addColorStop(1, 'rgba(205, 212, 224, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+function buildNodeRaySpecs(node, index) {
+  const rand = createSeededRandom(`${node.id || index}:${index}`);
+  const rayCount = clamp(Math.round(Number(node.rays) || 18), 12, 28);
+  const specs = [];
+
+  for (let i = 0; i < rayCount; i++) {
+    const baseAngle = (i / rayCount) * Math.PI * 2;
+    const jitter = (rand() - 0.5) * ((Math.PI * 2) / rayCount) * 0.42;
+    const angle = baseAngle + jitter;
+
+    // Alternating long/medium/short rhythm mimicking Shopify Editions starbursts
+    const tier = i % 3 === 0 ? 1.0 : i % 2 === 0 ? 0.72 : 0.52;
+    const lengthNorm = clamp(tier * (0.78 + rand() * 0.36), 0.34, 1.18);
+
+    const isRing = i % 4 === 1 && rand() > 0.35;
+    const hasDot = rand() > 0.08;
+    const dotSize = isRing ? 5.8 + rand() * 2.4 : 2.8 + rand() * 2.4;
+    const width = i % 3 === 0 ? 1.35 : 0.92;
+    const brightness = 0.58 + (i % 3 === 0 ? 0.36 : 0.14) + rand() * 0.12;
+    const phase = rand() * Math.PI * 2;
+
+    specs.push({
+      angle,
+      lengthNorm,
+      isRing,
+      hasDot,
+      dotSize,
+      width,
+      brightness,
+      phase,
+    });
+  }
+
+  return specs;
 }
 
 /**
- * Builds a precision chamfered blade frame geometry with a recessed window hole
- * so the smoked optical glass sits genuinely inside the machined titanium housing.
+ * Creates a tapered anti-aliased quad BufferGeometry for one node's radial spokes.
  */
-function createBladeGeometries() {
-  // Blade extends along +X from x = 0.0 (inner hinge root) to x = 0.94 (outer nose)
-  const frameShape = new THREE.Shape();
-  frameShape.moveTo(0.0, -0.105);
-  frameShape.lineTo(0.14, -0.135);
-  frameShape.lineTo(0.82, -0.255);
-  frameShape.quadraticCurveTo(0.94, -0.268, 0.945, -0.145);
-  frameShape.lineTo(0.945, 0.145);
-  frameShape.quadraticCurveTo(0.94, 0.268, 0.82, 0.255);
-  frameShape.lineTo(0.14, 0.135);
-  frameShape.lineTo(0.0, 0.105);
-  frameShape.closePath();
+function createRayQuadGeometry(specs, maxRadius) {
+  const rayCount = specs.length;
+  const positions = new Float32Array(rayCount * 6 * 3);
+  const uvs = new Float32Array(rayCount * 6 * 2);
+  const phases = new Float32Array(rayCount * 6);
+  const weights = new Float32Array(rayCount * 6);
 
-  // Window cutout for smoked optical glass inlay
-  const hole = new THREE.Path();
-  hole.moveTo(0.17, -0.072);
-  hole.lineTo(0.79, -0.185);
-  hole.quadraticCurveTo(0.845, -0.192, 0.848, -0.125);
-  hole.lineTo(0.848, 0.125);
-  hole.quadraticCurveTo(0.845, 0.192, 0.79, 0.185);
-  hole.lineTo(0.17, 0.072);
-  hole.quadraticCurveTo(0.13, 0.064, 0.13, 0.0);
-  hole.quadraticCurveTo(0.13, -0.064, 0.17, -0.072);
-  hole.closePath();
-  frameShape.holes.push(hole);
+  let pOff = 0;
+  let uOff = 0;
+  let aOff = 0;
 
-  const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
-    depth: 0.076,
-    bevelEnabled: true,
-    bevelThickness: 0.022,
-    bevelSize: 0.018,
-    bevelSegments: 4,
-    curveSegments: 12,
+  for (let i = 0; i < rayCount; i++) {
+    const s = specs[i];
+    const cos = Math.cos(s.angle);
+    const sin = Math.sin(s.angle);
+    const px = -sin;
+    const py = cos;
+
+    const inner = 5.5;
+    const outer = inner + maxRadius * s.lengthNorm;
+    const hw0 = s.width * 1.45;
+    const hw1 = s.width * 0.85;
+
+    const ax = cos * inner + px * hw0;
+    const ay = sin * inner + py * hw0;
+    const bx = cos * inner - px * hw0;
+    const by = sin * inner - py * hw0;
+    const cx = cos * outer + px * hw1;
+    const cy = sin * outer + py * hw1;
+    const dx = cos * outer - px * hw1;
+    const dy = sin * outer - py * hw1;
+
+    // Two triangles: A-B-C, B-D-C
+    const verts = [
+      [ax, ay, 0, 1],
+      [bx, by, 0, -1],
+      [cx, cy, 1, 1],
+      [bx, by, 0, -1],
+      [dx, dy, 1, -1],
+      [cx, cy, 1, 1],
+    ];
+
+    for (let k = 0; k < 6; k++) {
+      const [vx, vy, u, v] = verts[k];
+      positions[pOff++] = vx;
+      positions[pOff++] = vy;
+      positions[pOff++] = 0;
+      uvs[uOff++] = u;
+      uvs[uOff++] = v;
+      phases[aOff] = s.phase;
+      weights[aOff] = s.brightness;
+      aOff++;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aUv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  geo.setAttribute('aWeight', new THREE.BufferAttribute(weights, 1));
+  return geo;
+}
+
+/**
+ * Creates a crisp endpoint dot & hollow-ring quad geometry for a starburst node.
+ */
+function createEndpointGeometry(specs, maxRadius) {
+  const active = specs.filter((s) => s.hasDot);
+  const count = active.length;
+  const positions = new Float32Array(count * 6 * 3);
+  const uvs = new Float32Array(count * 6 * 2);
+  const isRingArr = new Float32Array(count * 6);
+  const phases = new Float32Array(count * 6);
+
+  let pOff = 0;
+  let uOff = 0;
+  let aOff = 0;
+
+  for (let i = 0; i < count; i++) {
+    const s = active[i];
+    const r = 5.5 + maxRadius * s.lengthNorm;
+    const cx = Math.cos(s.angle) * r;
+    const cy = Math.sin(s.angle) * r;
+    const half = s.dotSize * 1.45;
+
+    const verts = [
+      [cx - half, cy - half, -1, -1],
+      [cx + half, cy - half, 1, -1],
+      [cx + half, cy + half, 1, 1],
+      [cx - half, cy - half, -1, -1],
+      [cx + half, cy + half, 1, 1],
+      [cx - half, cy + half, -1, 1],
+    ];
+
+    for (let k = 0; k < 6; k++) {
+      const [vx, vy, u, v] = verts[k];
+      positions[pOff++] = vx;
+      positions[pOff++] = vy;
+      positions[pOff++] = 0.2;
+      uvs[uOff++] = u;
+      uvs[uOff++] = v;
+      isRingArr[aOff] = s.isRing ? 1.0 : 0.0;
+      phases[aOff] = s.phase;
+      aOff++;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aUv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('aIsRing', new THREE.BufferAttribute(isRingArr, 1));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  return geo;
+}
+
+/**
+ * Updates vertex positions of a filament quad connecting (x1, y1) -> (x2, y2).
+ */
+function writeFilamentQuad(posAttr, x1, y1, x2, y2, halfWidth) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const px = (-dy / len) * halfWidth;
+  const py = (dx / len) * halfWidth;
+
+  const arr = posAttr.array;
+  // Tri 1
+  arr[0] = x1 + px;
+  arr[1] = y1 + py;
+  arr[2] = -1;
+  arr[3] = x1 - px;
+  arr[4] = y1 - py;
+  arr[5] = -1;
+  arr[6] = x2 + px;
+  arr[7] = y2 + py;
+  arr[8] = -1;
+  // Tri 2
+  arr[9] = x1 - px;
+  arr[10] = y1 - py;
+  arr[11] = -1;
+  arr[12] = x2 - px;
+  arr[13] = y2 - py;
+  arr[14] = -1;
+  arr[15] = x2 + px;
+  arr[16] = y2 + py;
+  arr[17] = -1;
+  posAttr.needsUpdate = true;
+}
+
+/**
+ * Accessible HTML node overlay shared by WebGL and 2D fallback renderers.
+ */
+function createNodesOverlay(containerEl, nodes, callbacks) {
+  const overlay = document.createElement('div');
+  overlay.className = 'constellation-overlay';
+  overlay.style.position = 'absolute';
+  overlay.style.inset = '0';
+  overlay.style.pointerEvents = 'none';
+  overlay.style.zIndex = '2';
+
+  const buttonsById = new Map();
+  const buttons = [];
+
+  nodes.forEach((node, index) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'constellation-node';
+    btn.dataset.nodeId = String(node.id);
+    btn.setAttribute(
+      'aria-label',
+      node.sublabel ? `${node.label} — ${node.sublabel}` : String(node.label || node.id)
+    );
+    btn.style.position = 'absolute';
+    btn.style.left = `${clamp(node.x, 0.04, 0.96) * 100}%`;
+    btn.style.top = `${clamp(node.y, 0.08, 0.92) * 100}%`;
+    btn.style.transform = 'translate3d(-50%, -50%, 0)';
+    btn.style.pointerEvents = 'auto';
+    btn.style.setProperty('--node-color', node.color || DEFAULT_COLOR);
+
+    const anchor = document.createElement('span');
+    anchor.className = 'constellation-node-anchor';
+    anchor.setAttribute('aria-hidden', 'true');
+
+    const label = document.createElement('span');
+    label.className = 'constellation-node-label';
+    label.textContent = node.label || node.id;
+
+    btn.appendChild(anchor);
+    btn.appendChild(label);
+
+    if (node.sublabel) {
+      const sub = document.createElement('span');
+      sub.className = 'constellation-node-sub';
+      sub.textContent = node.sublabel;
+      btn.appendChild(sub);
+    }
+
+    const onEnter = () => callbacks.onNodeEnter(index);
+    const onLeave = () => callbacks.onNodeLeave(index);
+    const onClick = () => callbacks.onNodeClick(index);
+
+    btn.addEventListener('pointerenter', onEnter);
+    btn.addEventListener('pointerleave', onLeave);
+    btn.addEventListener('focus', onEnter);
+    btn.addEventListener('blur', onLeave);
+    btn.addEventListener('click', onClick);
+
+    btn.__editionsCleanup = () => {
+      btn.removeEventListener('pointerenter', onEnter);
+      btn.removeEventListener('pointerleave', onLeave);
+      btn.removeEventListener('focus', onEnter);
+      btn.removeEventListener('blur', onLeave);
+      btn.removeEventListener('click', onClick);
+    };
+
+    overlay.appendChild(btn);
+    buttons.push(btn);
+    buttonsById.set(node.id, { btn, index });
   });
-  frameGeo.translate(0, 0, -0.038);
 
-  // Matching smoked glass inlay sitting inside the titanium window
-  const glassShape = new THREE.Shape();
-  glassShape.moveTo(0.172, -0.070);
-  glassShape.lineTo(0.788, -0.182);
-  glassShape.quadraticCurveTo(0.842, -0.189, 0.845, -0.123);
-  glassShape.lineTo(0.845, 0.123);
-  glassShape.quadraticCurveTo(0.842, 0.189, 0.788, 0.182);
-  glassShape.lineTo(0.172, 0.070);
-  glassShape.quadraticCurveTo(0.134, 0.062, 0.134, 0.0);
-  glassShape.quadraticCurveTo(0.134, -0.062, 0.172, -0.070);
-  glassShape.closePath();
-
-  const glassGeo = new THREE.ExtrudeGeometry(glassShape, {
-    depth: 0.064,
-    bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.005,
-    bevelSegments: 2,
-    curveSegments: 10,
-  });
-  glassGeo.translate(0, 0, -0.032);
-
-  // Slim luminous outer edge accent strip hugging the machined blade nose
-  const edgeGeo = new THREE.BoxGeometry(0.024, 0.34, 0.056);
-  const sideRailGeo = new THREE.BoxGeometry(0.62, 0.016, 0.026);
-  const pinGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.128, 16);
-  pinGeo.rotateX(Math.PI / 2);
-
-  const labelGeo = new THREE.PlaneGeometry(0.46, 0.23);
-
-  return { frameGeo, glassGeo, edgeGeo, sideRailGeo, pinGeo, labelGeo };
-}
-
-/**
- * Evaluates the continuous 4-beat Apple Pro storytelling choreography from p ∈ [0, 1].
- * - Beat 0 (0.00–0.22): Monumental Hero on right (x: +1.45)
- * - Beat 1 (0.22–0.55): 9-Subject Exploded Inspection on left (x: -1.45)
- * - Beat 2 (0.55–0.82): 7-Day Mechanical Cadence Bezel dial on left (x: -1.35)
- * - Beat 3 (0.82–1.00): Closing Manifesto centered emblem (x: 0.0, z: 8.6)
- */
-function sampleChoreography(p) {
-  const s = clamp(p, 0, 1);
-
-  // Smooth transition weights between the 4 beats
-  const w01 = smoothstep(0.16, 0.33, s); // Hero -> Exploded Inspection
-  const w12 = smoothstep(0.49, 0.63, s); // Exploded -> 7-Day Bezel Dial
-  const w23 = smoothstep(0.77, 0.92, s); // 7-Day Dial -> Closing Manifesto
-
-  // Group X: +1.45 -> -1.45 -> -1.35 -> 0.0
-  let groupX = lerp(1.45, -1.45, w01);
-  groupX = lerp(groupX, -1.35, w12);
-  groupX = lerp(groupX, 0.0, w23);
-
-  // Group Y subtle vertical breathing across beats
-  let groupY = lerp(0.02, 0.04, w01);
-  groupY = lerp(groupY, -0.02, w12);
-  groupY = lerp(groupY, 0.06, w23);
-
-  // Camera dolly Z: 7.2 -> 6.5 -> 6.9 -> 8.6
-  let camZ = lerp(7.2, 6.5, w01);
-  camZ = lerp(camZ, 6.9, w12);
-  camZ = lerp(camZ, 8.6, w23);
-
-  // Overall rig scale keeping exploded blades & dial comfortably inside frame
-  let rigScale = lerp(1.0, 0.80, w01);
-  rigScale = lerp(rigScale, 0.88, w12);
-  rigScale = lerp(rigScale, 1.0, w23);
-
-  // Heroic 3/4 tilt
-  let tiltX = lerp(0.30, 0.14, w01);
-  tiltX = lerp(tiltX, -0.34, w12);
-  tiltX = lerp(tiltX, 0.22, w23);
-
-  let tiltY = lerp(-0.46, 0.22, w01);
-  tiltY = lerp(tiltY, 0.56, w12);
-  tiltY = lerp(tiltY, -0.28, w23);
-
-  let tiltZ = lerp(0.12, 0.0, w01);
-  tiltZ = lerp(tiltZ, -0.08, w12);
-  tiltZ = lerp(tiltZ, 0.04, w23);
-
-  // Explode factor: 0 (Beat 0) -> 1 (Beat 1) -> 0.08 (Beat 2) -> 0 (Beat 3)
-  let explodeFactor = lerp(0.0, 1.0, w01);
-  explodeFactor = lerp(explodeFactor, 0.06, w12);
-  explodeFactor = lerp(explodeFactor, 0.0, w23);
-
-  // Blade shingle pitch flattens slightly during inspection for clean 01..09 reading
-  let bladePitch = lerp(0.34, 0.10, w01);
-  bladePitch = lerp(bladePitch, 0.44, w12);
-  bladePitch = lerp(bladePitch, 0.30, w23);
-
-  // 7-Day Cadence Bezel expands & pitches into a dramatic horological dial in Beat 2
-  let bezelScale = lerp(1.0, 1.15, w01);
-  bezelScale = lerp(bezelScale, 1.24, w12);
-  bezelScale = lerp(bezelScale, 1.02, w23);
-
-  let bezelPitchX = lerp(0.0, -0.06, w01);
-  bezelPitchX = lerp(bezelPitchX, -0.44, w12);
-  bezelPitchX = lerp(bezelPitchX, 0.0, w23);
-
-  let bezelPitchY = lerp(0.0, 0.0, w01);
-  bezelPitchY = lerp(bezelPitchY, 0.28, w12);
-  bezelPitchY = lerp(bezelPitchY, 0.0, w23);
-
-  // Beat 2 emphasis factor for 7-day index bar illumination
-  const dialFocus = w12 * (1 - w23);
-
-  // Rotation pace slows elegantly during inspection & dial beats
-  let spinSpeed = lerp(0.18, 0.045, w01);
-  spinSpeed = lerp(spinSpeed, 0.08, w12);
-  spinSpeed = lerp(spinSpeed, 0.14, w23);
+  containerEl.appendChild(overlay);
 
   return {
-    groupX,
-    groupY,
-    camZ,
-    rigScale,
-    tiltX,
-    tiltY,
-    tiltZ,
-    explodeFactor,
-    bladePitch,
-    bezelScale,
-    bezelPitchX,
-    bezelPitchY,
-    dialFocus,
-    spinSpeed,
+    overlay,
+    buttons,
+    buttonsById,
+    destroy() {
+      buttons.forEach((btn) => {
+        if (typeof btn.__editionsCleanup === 'function') btn.__editionsCleanup();
+      });
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    },
   };
 }
 
-export function initHeroScene(canvas) {
-  if (!canvas) return null;
+/**
+ * High-DPI 2D Canvas fallback renderer if WebGL context cannot be created.
+ */
+function initConstellation2DFallback(containerEl, nodes, { onSelect, onHover } = {}) {
+  const reduced = isReducedMotion();
+  const canvas = document.createElement('canvas');
+  canvas.className = 'constellation-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.position = 'absolute';
+  canvas.style.inset = '0';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.pointerEvents = 'none';
+  canvas.style.zIndex = '1';
+  containerEl.appendChild(canvas);
 
-  const prefersReduced =
-    typeof window !== 'undefined' &&
-    window.matchMedia &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isSmallScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+  const ctx = canvas.getContext('2d');
+  let width = 1;
+  let height = 1;
+  let dpr = 1;
+  let paused = false;
+  let destroyed = false;
+  let rafId = 0;
+  let hoveredIdx = -1;
+  let highlightedIdx = -1;
+  let pointerX = 0;
+  let pointerY = 0;
+  let hasPointer = false;
+  const startTime = performance.now();
 
-  if (prefersReduced || isSmallScreen) {
-    canvas.style.display = 'none';
-    return createNoopController();
+  const specs = nodes.map((n, i) => buildNodeRaySpecs(n, i));
+  const hoverAmounts = nodes.map(() => 0);
+  const edges = buildConstellationEdges(nodes, 1.8);
+
+  const emitHover = (idx) => {
+    if (typeof onHover === 'function') {
+      onHover(idx >= 0 ? nodes[idx].id : null);
+    }
+  };
+
+  const overlay = createNodesOverlay(containerEl, nodes, {
+    onNodeEnter(idx) {
+      hoveredIdx = idx;
+      overlay.buttons[idx]?.classList.add('is-hovered');
+      emitHover(idx);
+      if (reduced || paused) draw((performance.now() - startTime) * 0.001);
+    },
+    onNodeLeave(idx) {
+      if (hoveredIdx === idx) hoveredIdx = -1;
+      overlay.buttons[idx]?.classList.remove('is-hovered');
+      emitHover(hoveredIdx);
+      if (reduced || paused) draw((performance.now() - startTime) * 0.001);
+    },
+    onNodeClick(idx) {
+      if (typeof onSelect === 'function') onSelect(nodes[idx].id);
+    },
+  });
+
+  function resize() {
+    const rect = containerEl.getBoundingClientRect();
+    width = Math.max(1, rect.width);
+    height = Math.max(1, rect.height);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    draw((performance.now() - startTime) * 0.001);
   }
+
+  function draw(t) {
+    if (!ctx || destroyed) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const maxR = clamp(Math.min(width, height) * 0.145, 36, 78);
+    const positions = nodes.map((n, i) => {
+      const baseX = clamp(n.x, 0.04, 0.96) * width;
+      const baseY = clamp(n.y, 0.08, 0.92) * height;
+      const plx = !reduced && hasPointer ? ((pointerX / width) - 0.5) * (6 + (i % 3) * 2) : 0;
+      const ply = !reduced && hasPointer ? ((pointerY / height) - 0.5) * (5 + (i % 2) * 2) : 0;
+      const breathX = !reduced ? Math.sin(t * 0.55 + i * 1.4) * 1.5 : 0;
+      const breathY = !reduced ? Math.cos(t * 0.45 + i * 1.1) * 1.5 : 0;
+      return { x: baseX + plx + breathX, y: baseY + ply + breathY, plx: plx + breathX, ply: ply + breathY };
+    });
+
+    // Filaments
+    edges.forEach(([a, b]) => {
+      const pa = positions[a];
+      const pb = positions[b];
+      const boost = Math.max(hoverAmounts[a], hoverAmounts[b]);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.strokeStyle = `rgba(148, 197, 255, ${0.12 + boost * 0.34})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    // Starbursts
+    nodes.forEach((n, i) => {
+      const p = positions[i];
+      const isFocused = i === hoveredIdx || i === highlightedIdx;
+      const target = isFocused ? 1 : 0;
+      hoverAmounts[i] = reduced ? target : lerp(hoverAmounts[i], target, 0.12);
+      const hVal = hoverAmounts[i];
+      const col = n.color || DEFAULT_COLOR;
+
+      // Sync overlay button parallax
+      const btn = overlay.buttons[i];
+      if (btn) {
+        btn.style.transform = `translate3d(calc(-50% + ${p.plx.toFixed(2)}px), calc(-50% + ${p.ply.toFixed(2)}px), 0)`;
+      }
+
+      // Soft halo
+      const haloR = maxR * (0.9 + hVal * 0.3);
+      const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, haloR);
+      grad.addColorStop(0, colorToRgba(col, 0.24 + hVal * 0.24));
+      grad.addColorStop(1, colorToRgba(col, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rays
+      const drift = reduced ? 0 : Math.sin(t * 0.25 + i) * 0.04;
+      specs[i].forEach((s) => {
+        const ang = s.angle + drift;
+        const rLen = maxR * s.lengthNorm * (1 + hVal * 0.14);
+        const x1 = p.x + Math.cos(ang) * 5;
+        const y1 = p.y + Math.sin(ang) * 5;
+        const x2 = p.x + Math.cos(ang) * rLen;
+        const y2 = p.y + Math.sin(ang) * rLen;
+        const rg = ctx.createLinearGradient(x1, y1, x2, y2);
+        rg.addColorStop(0, colorToRgba(col, clamp(0.75 + hVal * 0.25, 0, 1)));
+        rg.addColorStop(1, colorToRgba(col, 0.16 + hVal * 0.38));
+        ctx.strokeStyle = rg;
+        ctx.lineWidth = s.width * (1 + hVal * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        if (s.hasDot) {
+          ctx.beginPath();
+          ctx.arc(x2, y2, s.dotSize * 0.55, 0, Math.PI * 2);
+          if (s.isRing) {
+            ctx.strokeStyle = colorToRgba(col, 0.65 + hVal * 0.3);
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = colorToRgba(col, 0.72 + hVal * 0.28);
+            ctx.fill();
+          }
+        }
+      });
+
+      // Square core
+      const coreSize = 8 + hVal * 2.5;
+      ctx.fillStyle = col;
+      ctx.fillRect(p.x - coreSize / 2, p.y - coreSize / 2, coreSize, coreSize);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(p.x - coreSize * 0.28, p.y - coreSize * 0.28, coreSize * 0.56, coreSize * 0.56);
+    });
+  }
+
+  function loop(now) {
+    if (destroyed || paused || reduced) return;
+    draw((now - startTime) * 0.001);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  const onPointerMove = (e) => {
+    const rect = containerEl.getBoundingClientRect();
+    pointerX = e.clientX - rect.left;
+    pointerY = e.clientY - rect.top;
+    hasPointer = true;
+  };
+  const onPointerLeave = () => {
+    hasPointer = false;
+  };
+
+  containerEl.addEventListener('pointermove', onPointerMove, { passive: true });
+  containerEl.addEventListener('pointerleave', onPointerLeave, { passive: true });
+
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+  if (ro) ro.observe(containerEl);
+  else window.addEventListener('resize', resize, { passive: true });
+
+  resize();
+  if (!reduced) rafId = requestAnimationFrame(loop);
+
+  return {
+    pause() {
+      paused = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    },
+    resume() {
+      if (destroyed || reduced) return;
+      if (!paused) return;
+      paused = false;
+      rafId = requestAnimationFrame(loop);
+    },
+    highlightNode(id) {
+      let nextIdx = -1;
+      overlay.buttons.forEach((b) => b.classList.remove('is-highlighted'));
+      if (id != null && overlay.buttonsById.has(id)) {
+        const entry = overlay.buttonsById.get(id);
+        nextIdx = entry.index;
+        entry.btn.classList.add('is-highlighted');
+      }
+      highlightedIdx = nextIdx;
+      if (reduced || paused) draw((performance.now() - startTime) * 0.001);
+    },
+    destroy() {
+      destroyed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (ro) ro.disconnect();
+      else window.removeEventListener('resize', resize);
+      containerEl.removeEventListener('pointermove', onPointerMove);
+      containerEl.removeEventListener('pointerleave', onPointerLeave);
+      overlay.destroy();
+      if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    },
+  };
+}
+
+/**
+ * Interactive Shopify Editions-style WebGL Starburst Constellation Map.
+ */
+export function initConstellationMap(containerEl, nodes = [], options = {}) {
+  const noop = {
+    pause() {},
+    resume() {},
+    highlightNode() {},
+    destroy() {},
+  };
+
+  if (!containerEl || !Array.isArray(nodes) || nodes.length === 0) {
+    return noop;
+  }
+
+  const { onSelect, onHover } = options || {};
+  const reduced = isReducedMotion();
+
+  if (getComputedStyle(containerEl).position === 'static') {
+    containerEl.style.position = 'relative';
+  }
+  containerEl.style.overflow = 'hidden';
+
+  // Ensure WebGL availability; gracefully fall back to 2D Canvas otherwise
+  const canvas = document.createElement('canvas');
+  canvas.className = 'constellation-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.position = 'absolute';
+  canvas.style.inset = '0';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.display = 'block';
+  canvas.style.pointerEvents = 'none';
+  canvas.style.zIndex = '1';
 
   let renderer;
   try {
@@ -540,839 +673,841 @@ export function initHeroScene(canvas) {
       powerPreference: 'high-performance',
     });
   } catch {
-    canvas.style.display = 'none';
-    return createNoopController();
+    return initConstellation2DFallback(containerEl, nodes, options);
   }
+
+  containerEl.appendChild(canvas);
+
+  const initialRect = containerEl.getBoundingClientRect();
+  let width = Math.max(1, initialRect.width || containerEl.clientWidth || 800);
+  let height = Math.max(1, initialRect.height || containerEl.clientHeight || 480);
 
   const getDpr = () => Math.min(window.devicePixelRatio || 1, 2);
-  const initW = window.innerWidth;
-  const initH = window.innerHeight;
-
   renderer.setPixelRatio(getDpr());
-  renderer.setSize(initW, initH);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setSize(width, height, false);
+  renderer.setClearColor(0x000000, 0);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(DEEP_CARBON);
+  const camera = new THREE.OrthographicCamera(0, width, height, 0, -100, 100);
+  camera.position.z = 10;
 
-  const camera = new THREE.PerspectiveCamera(38, initW / Math.max(1, initH), 0.1, 100);
-  camera.position.set(0, 0, 7.2);
-
-  // Studio PMREM softbox environment
-  const envRT = createStudioEnvTexture(renderer);
-  scene.environment = envRT.texture;
-
-  // Post-processing composer (with clean fallback to direct render)
-  let composer = null;
-  let renderPass = null;
-  let bloomPass = null;
-  let outputPass = null;
-  try {
-    composer = new EffectComposer(renderer);
-    composer.setPixelRatio(getDpr());
-    composer.setSize(initW, initH);
-    renderPass = new RenderPass(scene, camera);
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(initW, initH),
-      0.26, // subtle bloom strength
-      0.42, // refined radius
-      0.86  // high threshold: only bright specular titanium & active edge bloom
-    );
-    outputPass = new OutputPass();
-    composer.addPass(renderPass);
-    composer.addPass(bloomPass);
-    composer.addPass(outputPass);
-  } catch {
-    composer = null;
-  }
-
-  // Procedural brushed titanium textures
-  const textures = createBrushedTitaniumTextures(renderer.capabilities.getMaxAnisotropy());
-  const dustTex = createDustSpriteTexture();
-
-  // Studio lighting rig matching Apple Pro silver-on-carbon photography
-  const ambient = new THREE.AmbientLight(0x1f232c, 0.72);
-  scene.add(ambient);
-
-  const keyLight = new THREE.DirectionalLight(0xf6f8fc, 2.75);
-  keyLight.position.set(5.2, 5.8, 6.4);
-  scene.add(keyLight);
-
-  const coolFill = new THREE.DirectionalLight(0x9ea8ba, 1.05);
-  coolFill.position.set(-5.8, 1.8, 4.2);
-  scene.add(coolFill);
-
-  const topRim = new THREE.DirectionalLight(0xffffff, 1.55);
-  topRim.position.set(0.5, 7.5, -4.5);
-  scene.add(topRim);
-
-  // Grazing rim point light that softly lerps toward active subject color
-  const grazingRim = new THREE.PointLight(new THREE.Color(PLATINUM_SILVER), 20, 22, 1.35);
-  grazingRim.position.set(-3.8, -1.6, 4.2);
-  scene.add(grazingRim);
-
-  const counterRim = new THREE.PointLight(new THREE.Color(PLATINUM_SILVER), 12, 18, 1.5);
-  counterRim.position.set(3.6, 2.6, -2.2);
-  scene.add(counterRim);
-
-  // Master sculpture rig
-  const masterRig = new THREE.Group();
-  scene.add(masterRig);
-
-  const tiltGroup = new THREE.Group();
-  masterRig.add(tiltGroup);
-
-  const codexSpinGroup = new THREE.Group();
-  tiltGroup.add(codexSpinGroup);
-
-  // ===== SHARED MATERIALS =====
-  const titaniumMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(TITANIUM_BASE),
-    metalness: 0.92,
-    roughness: 0.22,
-    normalMap: textures.normalMap,
-    normalScale: new THREE.Vector2(0.28, 0.42),
-    roughnessMap: textures.roughnessMap,
-    envMapIntensity: 1.55,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.24,
-  });
-
-  const bezelTitaniumMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(ALUMINUM_BEZEL),
-    metalness: 0.90,
-    roughness: 0.24,
-    normalMap: textures.bezelNormalMap,
-    normalScale: new THREE.Vector2(0.26, 0.36),
-    roughnessMap: textures.bezelRoughnessMap,
-    envMapIntensity: 1.48,
-  });
-
-  const darkGraphiteMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#12141a'),
-    metalness: 0.84,
-    roughness: 0.28,
-    envMapIntensity: 1.15,
-  });
-
-  const obsidianCoreMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#0c0e13'),
-    metalness: 0.86,
-    roughness: 0.14,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.85,
-  });
-
-  const smokedGlassMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#181c26'),
-    transmission: 0.55,
-    ior: 1.45,
-    roughness: 0.12,
-    thickness: 0.24,
-    metalness: 0.06,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 1.55,
-    transparent: true,
-    opacity: 0.92,
-  });
-
-  const fastenerMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#dfe4ed'),
-    metalness: 0.95,
-    roughness: 0.18,
-    envMapIntensity: 1.6,
-  });
-
-  // ===== 1. INNER OPTICAL CORE =====
-  const coreGroup = new THREE.Group();
-  codexSpinGroup.add(coreGroup);
-
-  // Lathed dark obsidian optical spindle (oriented along Z axis of Chrono-Codex)
-  const spindlePts = [
-    new THREE.Vector2(0.002, -0.44),
-    new THREE.Vector2(0.18, -0.44),
-    new THREE.Vector2(0.32, -0.37),
-    new THREE.Vector2(0.46, -0.24),
-    new THREE.Vector2(0.54, -0.11),
-    new THREE.Vector2(0.54, 0.11),
-    new THREE.Vector2(0.46, 0.24),
-    new THREE.Vector2(0.32, 0.37),
-    new THREE.Vector2(0.18, 0.44),
-    new THREE.Vector2(0.002, 0.44),
-  ];
-  const coreSpindleGeo = new THREE.LatheGeometry(spindlePts, 64);
-  coreSpindleGeo.rotateX(Math.PI / 2);
-  const coreSpindle = new THREE.Mesh(coreSpindleGeo, obsidianCoreMat);
-  coreGroup.add(coreSpindle);
-
-  // Frosted-silver precision waist collar with subtle chamfered profile
-  const collarPts = [
-    new THREE.Vector2(0.51, -0.14),
-    new THREE.Vector2(0.60, -0.12),
-    new THREE.Vector2(0.62, -0.07),
-    new THREE.Vector2(0.62, 0.07),
-    new THREE.Vector2(0.60, 0.12),
-    new THREE.Vector2(0.51, 0.14),
-    new THREE.Vector2(0.51, -0.14),
-  ];
-  const collarGeo = new THREE.LatheGeometry(collarPts, 72);
-  collarGeo.rotateX(Math.PI / 2);
-  const coreCollar = new THREE.Mesh(collarGeo, titaniumMat);
-  coreGroup.add(coreCollar);
-
-  // Central machined optical lens bezel cap (front & back)
-  const capRingGeo = new THREE.TorusGeometry(0.28, 0.022, 16, 64);
-  const capFront = new THREE.Mesh(capRingGeo, bezelTitaniumMat);
-  capFront.position.z = 0.36;
-  coreGroup.add(capFront);
-  const capBack = new THREE.Mesh(capRingGeo, bezelTitaniumMat);
-  capBack.position.z = -0.36;
-  coreGroup.add(capBack);
-
-  // Subtle recessed inner silver ring for depth through Fresnel shell
-  const innerIrisGeo = new THREE.TorusGeometry(0.41, 0.012, 12, 64);
-  const innerIrisMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(PLATINUM_SILVER),
-    emissive: new THREE.Color(PLATINUM_SILVER),
-    emissiveIntensity: 0.35,
-    metalness: 0.9,
-    roughness: 0.2,
-  });
-  const innerIrisFront = new THREE.Mesh(innerIrisGeo, innerIrisMat);
-  innerIrisFront.position.z = 0.24;
-  coreGroup.add(innerIrisFront);
-  const innerIrisBack = new THREE.Mesh(innerIrisGeo, innerIrisMat);
-  innerIrisBack.position.z = -0.24;
-  coreGroup.add(innerIrisBack);
-
-  // Custom GLSL Fresnel rim glow shell around the obsidian optical core
-  const fresnelPts = spindlePts.map((pt) => new THREE.Vector2(pt.x * 1.075, pt.y * 1.075));
-  const fresnelGeo = new THREE.LatheGeometry(fresnelPts, 64);
-  fresnelGeo.rotateX(Math.PI / 2);
-
-  const fresnelUniforms = {
-    uBaseColor: { value: new THREE.Color(FRESNEL_SILVER) },
-    uTintColor: { value: new THREE.Color(FRESNEL_SILVER) },
-    uTintMix: { value: 0.0 },
-    uPower: { value: 2.85 },
-    uIntensity: { value: 0.92 },
-    uTime: { value: 0.0 },
+  // Disposables registry for clean unmount
+  const disposables = [];
+  const track = (obj) => {
+    disposables.push(obj);
+    return obj;
   };
 
-  const fresnelMat = new THREE.ShaderMaterial({
-    uniforms: fresnelUniforms,
-    vertexShader: /* glsl */ `
-      varying vec3 vNormalWorld;
-      varying vec3 vViewDir;
-      varying vec3 vLocalPos;
+  // === Ambient Starfield Dust ===
+  const starCount = 72;
+  const starRand = createSeededRandom('editions-starfield-v1');
+  const starNorms = new Float32Array(starCount * 2);
+  const starPositions = new Float32Array(starCount * 3);
+  const starSizes = new Float32Array(starCount);
+  const starPhases = new Float32Array(starCount);
+  const starColors = new Float32Array(starCount * 3);
 
-      void main() {
-        vLocalPos = position;
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vNormalWorld = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - worldPos.xyz);
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uBaseColor;
-      uniform vec3 uTintColor;
-      uniform float uTintMix;
-      uniform float uPower;
-      uniform float uIntensity;
-      uniform float uTime;
+  const starPalette = [
+    new THREE.Color('#7dd3fc'),
+    new THREE.Color('#c7d2fe'),
+    new THREE.Color('#ffffff'),
+    new THREE.Color('#5eead4'),
+  ];
 
-      varying vec3 vNormalWorld;
-      varying vec3 vViewDir;
-      varying vec3 vLocalPos;
+  for (let i = 0; i < starCount; i++) {
+    const nx = starRand();
+    const ny = starRand();
+    starNorms[i * 2] = nx;
+    starNorms[i * 2 + 1] = ny;
+    starPositions[i * 3] = nx * width;
+    starPositions[i * 3 + 1] = (1 - ny) * height;
+    starPositions[i * 3 + 2] = -4;
+    starSizes[i] = (1.6 + starRand() * 2.8) * getDpr();
+    starPhases[i] = starRand() * Math.PI * 2;
+    const sc = starPalette[Math.floor(starRand() * starPalette.length)];
+    starColors[i * 3] = sc.r;
+    starColors[i * 3 + 1] = sc.g;
+    starColors[i * 3 + 2] = sc.b;
+  }
 
-      void main() {
-        vec3 N = normalize(vNormalWorld);
-        vec3 V = normalize(vViewDir);
-        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndotv, uPower);
+  const starGeo = track(new THREE.BufferGeometry());
+  const starPosAttr = new THREE.BufferAttribute(starPositions, 3);
+  starGeo.setAttribute('position', starPosAttr);
+  starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+  starGeo.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
 
-        // Subtle optical lathe shimmer across radial rings
-        float sheen = 0.88 + 0.12 * sin(vLocalPos.z * 26.0 - uTime * 0.9);
-        vec3 col = mix(uBaseColor, uTintColor, uTintMix);
-        float alpha = clamp(fresnel * uIntensity * sheen, 0.0, 0.92);
-
-        gl_FragColor = vec4(col * (0.95 + fresnel * 0.65), alpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide,
-  });
-  const fresnelShell = new THREE.Mesh(fresnelGeo, fresnelMat);
-  coreGroup.add(fresnelShell);
-
-  // ===== 2. NINE MACHINED SUBJECT BLADES (40° apart) =====
-  const bladeGeos = createBladeGeometries();
-  const bladeEntries = [];
-  const labelTextures = [];
-  const labelMaterials = [];
-  const edgeMaterials = [];
-
-  for (let i = 0; i < BLADE_COUNT; i++) {
-    // Blade 0 starts at 12 o'clock (+π/2) progressing clockwise
-    const angle = Math.PI / 2 - (i / BLADE_COUNT) * Math.PI * 2;
-    const radialPivot = new THREE.Group();
-    radialPivot.rotation.z = angle;
-    codexSpinGroup.add(radialPivot);
-
-    const bladeSlide = new THREE.Group();
-    bladeSlide.position.set(0.62, 0, 0);
-    radialPivot.add(bladeSlide);
-
-    const bladeBody = new THREE.Group();
-    // Slight helical shingle pitch so overlapping blades catch sequential highlights
-    bladeBody.rotation.x = 0.32;
-    bladeSlide.add(bladeBody);
-
-    const frameMesh = new THREE.Mesh(bladeGeos.frameGeo, titaniumMat);
-    bladeBody.add(frameMesh);
-
-    const glassMesh = new THREE.Mesh(bladeGeos.glassGeo, smokedGlassMat);
-    bladeBody.add(glassMesh);
-
-    // Micro-engraved 01..09 label on both front and back faces
-    const labelTex = createBladeLabelTexture(i);
-    labelTextures.push(labelTex);
-    const labelMat = new THREE.MeshBasicMaterial({
-      map: labelTex,
+  const starUniforms = {
+    uTime: { value: 0 },
+  };
+  const starMat = track(
+    new THREE.ShaderMaterial({
+      uniforms: starUniforms,
       transparent: true,
       depthWrite: false,
-      opacity: 0.92,
-    });
-    labelMaterials.push(labelMat);
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute float aSize;
+        attribute float aPhase;
+        attribute vec3 aColor;
+        uniform float uTime;
+        varying vec3 vColor;
+        varying float vAlpha;
 
-    const frontLabel = new THREE.Mesh(bladeGeos.labelGeo, labelMat);
-    frontLabel.position.set(0.50, 0.0, 0.044);
-    bladeBody.add(frontLabel);
+        void main() {
+          vColor = aColor;
+          vAlpha = 0.14 + 0.22 * (0.5 + 0.5 * sin(uTime * 0.85 + aPhase));
+          gl_PointSize = aSize;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        varying float vAlpha;
 
-    const backLabel = new THREE.Mesh(bladeGeos.labelGeo, labelMat);
-    backLabel.position.set(0.50, 0.0, -0.044);
-    backLabel.rotation.y = Math.PI;
-    bladeBody.add(backLabel);
+        void main() {
+          vec2 d = gl_PointCoord - vec2(0.5);
+          float dist = length(d) * 2.0;
+          float alpha = smoothstep(1.0, 0.15, dist) * vAlpha;
+          gl_FragColor = vec4(vColor, alpha);
+        }
+      `,
+    })
+  );
+  scene.add(new THREE.Points(starGeo, starMat));
 
-    // Slim luminous outer edge accent strip (platinum silver at rest; subject color when active)
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(PLATINUM_SILVER),
-      emissive: new THREE.Color(PLATINUM_SILVER),
-      emissiveIntensity: 0.42,
-      metalness: 0.72,
-      roughness: 0.16,
-    });
-    edgeMaterials.push(edgeMat);
+  // === Inter-node Constellation Filaments ===
+  const edges = buildConstellationEdges(nodes, width / Math.max(1, height));
+  const filamentObjects = edges.map(([a, b]) => {
+    const geo = track(new THREE.BufferGeometry());
+    const pos = new Float32Array(6 * 3);
+    const uvs = new Float32Array([
+      0, 1,
+      0, -1,
+      1, 1,
+      0, -1,
+      1, -1,
+      1, 1,
+    ]);
+    const posAttr = new THREE.BufferAttribute(pos, 3);
+    geo.setAttribute('position', posAttr);
+    geo.setAttribute('aUv', new THREE.BufferAttribute(uvs, 2));
 
-    const outerStrip = new THREE.Mesh(bladeGeos.edgeGeo, edgeMat);
-    outerStrip.position.set(0.966, 0, 0);
-    bladeBody.add(outerStrip);
+    const colA = parseHexRgb(nodes[a].color);
+    const colB = parseHexRgb(nodes[b].color);
+    const uniforms = {
+      uColorA: { value: colA },
+      uColorB: { value: colB },
+      uBoost: { value: 0.0 },
+      uTime: { value: 0.0 },
+    };
 
-    // Subtle thin side edge catch strips flanking the blade chamfer rim
-    const upperRail = new THREE.Mesh(bladeGeos.sideRailGeo, edgeMat);
-    upperRail.position.set(0.48, 0.212, 0.0);
-    upperRail.rotation.z = 0.1746;
-    bladeBody.add(upperRail);
+    const mat = track(
+      new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          attribute vec2 aUv;
+          varying vec2 vUv;
+          void main() {
+            vUv = aUv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColorA;
+          uniform vec3 uColorB;
+          uniform float uBoost;
+          uniform float uTime;
+          varying vec2 vUv;
 
-    const lowerRail = new THREE.Mesh(bladeGeos.sideRailGeo, edgeMat);
-    lowerRail.position.set(0.48, -0.212, 0.0);
-    lowerRail.rotation.z = -0.1746;
-    bladeBody.add(lowerRail);
-
-    // Machined root fastener pins visible during exploded inspection
-    const pinA = new THREE.Mesh(bladeGeos.pinGeo, fastenerMat);
-    pinA.position.set(0.068, 0.046, 0);
-    bladeBody.add(pinA);
-    const pinB = new THREE.Mesh(bladeGeos.pinGeo, fastenerMat);
-    pinB.position.set(0.068, -0.046, 0);
-    bladeBody.add(pinB);
-
-    bladeEntries.push({
-      index: i,
-      radialPivot,
-      bladeSlide,
-      bladeBody,
-      edgeMat,
-      labelMat,
-      currentSlide: 0,
-      currentActive: 0,
-      currentColor: new THREE.Color(PLATINUM_SILVER),
-      targetColor: new THREE.Color(PLATINUM_SILVER),
-    });
-  }
-
-  // ===== 3. 7-DAY MECHANICAL CADENCE BEZEL (T2–CN) =====
-  const bezelTiltGroup = new THREE.Group();
-  tiltGroup.add(bezelTiltGroup);
-
-  const bezelSpinGroup = new THREE.Group();
-  bezelTiltGroup.add(bezelSpinGroup);
-
-  // Main chamfered brushed-aluminum bezel cross-section
-  const bezelPts = [
-    new THREE.Vector2(1.66, -0.095),
-    new THREE.Vector2(1.70, -0.125),
-    new THREE.Vector2(1.86, -0.125),
-    new THREE.Vector2(1.90, -0.085),
-    new THREE.Vector2(1.90, 0.085),
-    new THREE.Vector2(1.86, 0.125),
-    new THREE.Vector2(1.72, 0.125),
-    new THREE.Vector2(1.66, 0.075),
-    new THREE.Vector2(1.66, -0.095),
-  ];
-  const bezelGeo = new THREE.LatheGeometry(bezelPts, 128);
-  bezelGeo.rotateX(Math.PI / 2);
-  const bezelMesh = new THREE.Mesh(bezelGeo, bezelTitaniumMat);
-  bezelSpinGroup.add(bezelMesh);
-
-  // Recessed dark graphite track ring behind the day index markers
-  const trackGeo = new THREE.RingGeometry(1.675, 1.845, 96);
-  const trackFront = new THREE.Mesh(trackGeo, darkGraphiteMat);
-  trackFront.position.z = 0.127;
-  bezelSpinGroup.add(trackFront);
-  const trackBack = new THREE.Mesh(trackGeo, darkGraphiteMat);
-  trackBack.position.z = -0.127;
-  trackBack.rotation.y = Math.PI;
-  bezelSpinGroup.add(trackBack);
-
-  // Ultra-crisp concentric specular hairline trim rings
-  const trimRingGeo = new THREE.TorusGeometry(1.88, 0.008, 12, 128);
-  const trimRingMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#eff3fa'),
-    metalness: 0.96,
-    roughness: 0.12,
-    envMapIntensity: 1.8,
-  });
-  const trimFront = new THREE.Mesh(trimRingGeo, trimRingMat);
-  trimFront.position.z = 0.105;
-  bezelSpinGroup.add(trimFront);
-  const trimBack = new THREE.Mesh(trimRingGeo, trimRingMat);
-  trimBack.position.z = -0.105;
-  bezelSpinGroup.add(trimBack);
-
-  // 7 precision-spaced day index bars (T2–CN)
-  const dayBarGeo = new THREE.BoxGeometry(0.16, 0.036, 0.028);
-  const dayCapGeo = new THREE.BoxGeometry(0.12, 0.012, 0.014);
-  const dayBars = [];
-  const dayCapMaterials = [];
-
-  for (let d = 0; d < DAY_COUNT; d++) {
-    const a = Math.PI / 2 - (d / DAY_COUNT) * Math.PI * 2;
-    const holder = new THREE.Group();
-    holder.rotation.z = a;
-
-    const barFront = new THREE.Mesh(dayBarGeo, fastenerMat);
-    barFront.position.set(1.76, 0, 0.14);
-    holder.add(barFront);
-
-    const capMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(PLATINUM_SILVER),
-      emissive: new THREE.Color(PLATINUM_SILVER),
-      emissiveIntensity: 0.35,
-      metalness: 0.65,
-      roughness: 0.18,
-    });
-    dayCapMaterials.push(capMat);
-
-    const capFront = new THREE.Mesh(dayCapGeo, capMat);
-    capFront.position.set(1.76, 0, 0.156);
-    holder.add(capFront);
-
-    const barBack = new THREE.Mesh(dayBarGeo, fastenerMat);
-    barBack.position.set(1.76, 0, -0.14);
-    holder.add(barBack);
-
-    bezelSpinGroup.add(holder);
-    dayBars.push({ holder, capMat, dayIndex: d });
-  }
-
-  // 56 subtle silver radial tick marks (8 per day interval, skipping primary 7)
-  const subTickCount = 49;
-  const tickGeo = new THREE.BoxGeometry(0.068, 0.008, 0.012);
-  const tickMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#aeb6c6'),
-    metalness: 0.9,
-    roughness: 0.25,
-  });
-  const tickInst = new THREE.InstancedMesh(tickGeo, tickMat, subTickCount * 2);
-  const dummy = new THREE.Object3D();
-  let tIdx = 0;
-  const totalSlots = DAY_COUNT * 8;
-  for (let k = 0; k < totalSlots; k++) {
-    if (k % 8 === 0) continue;
-    const a = Math.PI / 2 - (k / totalSlots) * Math.PI * 2;
-    const r = 1.775;
-    for (const side of [-1, 1]) {
-      dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, side * 0.132);
-      dummy.rotation.set(0, 0, a);
-      dummy.scale.set(k % 4 === 0 ? 1.2 : 0.72, 1, 1);
-      dummy.updateMatrix();
-      tickInst.setMatrixAt(tIdx++, dummy.matrix);
-    }
-  }
-  tickInst.instanceMatrix.needsUpdate = true;
-  bezelSpinGroup.add(tickInst);
-
-  // ===== 4. MINIMAL ATMOSPHERIC DUST MOTES =====
-  const dustCount = 150;
-  const dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) {
-    const r = 3.2 + Math.random() * 6.8;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    dustPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-    dustPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta) * 0.72;
-    dustPos[i * 3 + 2] = r * Math.cos(phi) - 1.8;
-  }
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({
-    color: 0xcbd2e0,
-    map: dustTex,
-    size: 0.055,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const dustPoints = new THREE.Points(dustGeo, dustMat);
-  scene.add(dustPoints);
-
-  // ===== RUNTIME STATE =====
-  const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-  const neutralSilver = new THREE.Color(PLATINUM_SILVER);
-  const targetRimColor = new THREE.Color(PLATINUM_SILVER);
-  const currentRimColor = new THREE.Color(PLATINUM_SILVER);
-  const globalAccentColor = new THREE.Color(PLATINUM_SILVER);
-
-  let scrollProgress = 0;
-  let hasProgressInput = false;
-  let activeSubjectIndex = -1;
-  let activeSubjectColor = new THREE.Color(PLATINUM_SILVER);
-
-  // Damped pose values initialized directly to Beat 0 so first frame is crisp
-  const initPose = sampleChoreography(0);
-  const initXScale = getStageXScale(initW, initH);
-  let curGroupX = initPose.groupX * initXScale;
-  let curGroupY = initPose.groupY;
-  let curCamZ = initPose.camZ;
-  let curCamX = 0;
-  let curCamY = 0;
-  let curScale = initPose.rigScale;
-  let curTiltX = initPose.tiltX;
-  let curTiltY = initPose.tiltY;
-  let curTiltZ = initPose.tiltZ;
-  let curExplode = initPose.explodeFactor;
-  let curBladePitch = initPose.bladePitch;
-  let curBezelScale = initPose.bezelScale;
-  let curBezelPitchX = initPose.bezelPitchX;
-  let curBezelPitchY = initPose.bezelPitchY;
-  let curDialFocus = initPose.dialFocus;
-  let curSpinSpeed = initPose.spinSpeed;
-  let curRimTintMix = 0;
-
-  let spinPhase = 0;
-  let running = true;
-  let pausedExternally = false;
-  let rafId = null;
-  let lastTime = 0;
-  const clock = new THREE.Clock();
-
-  const renderFrame = () => {
-    if (composer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
-  };
-
-  const onMouseMove = (e) => {
-    mouse.tx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-    mouse.ty = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
-  };
-
-  const onResize = () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (w < 768) {
-      canvas.style.display = 'none';
-      running = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = null;
-      return;
-    }
-    canvas.style.display = '';
-    const dpr = getDpr();
-    camera.aspect = w / Math.max(1, h);
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h);
-    if (composer) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(w, h);
-    }
-    if (bloomPass) {
-      bloomPass.resolution.set(w, h);
-    }
-    if (!pausedExternally && !running) {
-      running = true;
-      lastTime = clock.getElapsedTime();
-      animate();
-    }
-  };
-
-  window.addEventListener('mousemove', onMouseMove, { passive: true });
-  window.addEventListener('resize', onResize, { passive: true });
-
-  const animate = () => {
-    if (!running) return;
-    rafId = requestAnimationFrame(animate);
-
-    const t = clock.getElapsedTime();
-    const dt = Math.min(0.05, Math.max(0.001, t - lastTime));
-    lastTime = t;
-
-    const damp = 1 - Math.exp(-5.4 * dt);
-    const bladeDamp = 1 - Math.exp(-7.2 * dt);
-    const colorDamp = 1 - Math.exp(-5.0 * dt);
-
-    mouse.x += (mouse.tx - mouse.x) * (1 - Math.exp(-4.5 * dt));
-    mouse.y += (mouse.ty - mouse.y) * (1 - Math.exp(-4.5 * dt));
-
-    const pose = sampleChoreography(scrollProgress);
-    const xScale = getStageXScale(window.innerWidth, window.innerHeight);
-
-    curGroupX = lerp(curGroupX, pose.groupX * xScale, damp);
-    curGroupY = lerp(curGroupY, pose.groupY, damp);
-    curCamZ = lerp(curCamZ, pose.camZ, damp);
-    curCamX = lerp(curCamX, mouse.x * 0.22, damp);
-    curCamY = lerp(curCamY, mouse.y * 0.14, damp);
-    curScale = lerp(curScale, pose.rigScale, damp);
-    curTiltX = lerp(curTiltX, pose.tiltX, damp);
-    curTiltY = lerp(curTiltY, pose.tiltY, damp);
-    curTiltZ = lerp(curTiltZ, pose.tiltZ, damp);
-    curExplode = lerp(curExplode, pose.explodeFactor, damp);
-    curBladePitch = lerp(curBladePitch, pose.bladePitch, damp);
-    curBezelScale = lerp(curBezelScale, pose.bezelScale, damp);
-    curBezelPitchX = lerp(curBezelPitchX, pose.bezelPitchX, damp);
-    curBezelPitchY = lerp(curBezelPitchY, pose.bezelPitchY, damp);
-    curDialFocus = lerp(curDialFocus, pose.dialFocus, damp);
-    curSpinSpeed = lerp(curSpinSpeed, pose.spinSpeed, damp);
-
-    spinPhase += dt * curSpinSpeed;
-
-    // Rim lighting & Fresnel core tint lerp softly toward active subject color (or pure silver)
-    const hasActive = activeSubjectIndex >= 0 && activeSubjectIndex < BLADE_COUNT;
-    targetRimColor.copy(hasActive ? activeSubjectColor : globalAccentColor);
-    currentRimColor.lerp(targetRimColor, colorDamp);
-    curRimTintMix = lerp(curRimTintMix, hasActive ? 0.58 : 0.0, colorDamp);
-
-    grazingRim.color.copy(currentRimColor);
-    grazingRim.intensity = lerp(18, 30, curRimTintMix);
-    counterRim.color.copy(currentRimColor);
-    counterRim.intensity = lerp(11, 16, curRimTintMix);
-
-    fresnelUniforms.uTintColor.value.copy(currentRimColor);
-    fresnelUniforms.uTintMix.value = curRimTintMix;
-    fresnelUniforms.uTime.value = t;
-    innerIrisMat.emissive.copy(currentRimColor);
-    innerIrisMat.emissiveIntensity = lerp(0.32, 0.95, curRimTintMix);
-
-    // Camera & master rig placement
-    camera.position.set(curCamX, curCamY, curCamZ);
-    camera.lookAt(0, 0, 0);
-
-    masterRig.position.set(curGroupX, curGroupY + Math.sin(t * 0.72) * 0.036, 0);
-    masterRig.scale.setScalar(curScale);
-
-    tiltGroup.rotation.set(
-      curTiltX - mouse.y * 0.14,
-      curTiltY + mouse.x * 0.20,
-      curTiltZ
+          void main() {
+            float edgeFade = 1.0 - smoothstep(0.0, 1.0, abs(vUv.y));
+            float endFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+            vec3 baseCol = mix(uColorA, uColorB, vUv.x);
+            vec3 col = mix(vec3(0.55, 0.72, 0.98), baseCol, 0.35 + uBoost * 0.55);
+            float pulse = 0.9 + 0.1 * sin(vUv.x * 8.0 - uTime * 1.4);
+            float alpha = edgeFade * endFade * (0.14 + uBoost * 0.38) * pulse;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      })
     );
 
-    codexSpinGroup.rotation.z = spinPhase * 0.62;
+    const mesh = new THREE.Mesh(geo, mat);
+    scene.add(mesh);
+    return { a, b, posAttr, uniforms, mesh };
+  });
 
-    // 9 Machined Subject Blades: explode + active radial pop + color illumination
-    const baseExplodeSlide = curExplode * 0.58;
-    for (let i = 0; i < bladeEntries.length; i++) {
-      const b = bladeEntries[i];
-      const isSelected = i === activeSubjectIndex;
-      const targetSlide =
-        baseExplodeSlide + (isSelected ? ACTIVE_BLADE_EXTEND : hasActive ? -0.05 : 0.0);
-      const targetActive = isSelected ? 1.0 : 0.0;
+  // === Shared Unit Plane Geometry for Halos & Square Cores ===
+  const unitPlaneGeo = track(new THREE.PlaneGeometry(1, 1));
 
-      b.currentSlide = lerp(b.currentSlide, targetSlide, bladeDamp);
-      b.currentActive = lerp(b.currentActive, targetActive, bladeDamp);
-      b.targetColor.copy(isSelected ? activeSubjectColor : neutralSilver);
-      b.currentColor.lerp(b.targetColor, colorDamp);
+  // === Build Starburst Node Groups ===
+  const baseMaxRadius = 64;
+  const nodeEntries = nodes.map((node, index) => {
+    const color = parseHexRgb(node.color);
+    const specs = buildNodeRaySpecs(node, index);
+    const group = new THREE.Group();
+    scene.add(group);
 
-      b.bladeSlide.position.set(0.62 + b.currentSlide, 0, b.currentActive * 0.14);
-      // Subtle tilt toward camera when active
-      b.bladeBody.rotation.x = lerp(curBladePitch, 0.04, b.currentActive);
-      b.bladeBody.rotation.y = -b.currentActive * 0.18;
+    // 1. Soft radial atmospheric glow
+    const haloUniforms = {
+      uColor: { value: color.clone() },
+      uHover: { value: 0.0 },
+    };
+    const haloMat = track(
+      new THREE.ShaderMaterial({
+        uniforms: haloUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor;
+          uniform float uHover;
+          varying vec2 vUv;
+          void main() {
+            float d = length(vUv - vec2(0.5)) * 2.0;
+            float glow = pow(max(0.0, 1.0 - d), 2.35);
+            vec3 col = mix(uColor, vec3(0.86, 0.95, 1.0), glow * 0.35);
+            float alpha = glow * (0.20 + uHover * 0.24);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      })
+    );
+    const haloMesh = new THREE.Mesh(unitPlaneGeo, haloMat);
+    haloMesh.scale.set(baseMaxRadius * 2.5, baseMaxRadius * 2.5, 1);
+    haloMesh.position.z = -0.5;
+    group.add(haloMesh);
 
-      b.edgeMat.color.copy(b.currentColor);
-      b.edgeMat.emissive.copy(b.currentColor);
-      // Active blade edge crosses UnrealBloomPass threshold 0.86 for a surgical luminous halo
-      b.edgeMat.emissiveIntensity = lerp(0.42, 2.35, b.currentActive);
-      b.labelMat.opacity = hasActive ? lerp(0.42, 1.0, b.currentActive) : 0.92;
+    // 2. Rotating starburst rays + endpoint dots sub-group
+    const burstGroup = new THREE.Group();
+    group.add(burstGroup);
+
+    const rayGeo = track(createRayQuadGeometry(specs, baseMaxRadius));
+    const rayUniforms = {
+      uColor: { value: color.clone() },
+      uHover: { value: 0.0 },
+      uTime: { value: 0.0 },
+    };
+    const rayMat = track(
+      new THREE.ShaderMaterial({
+        uniforms: rayUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          attribute vec2 aUv;
+          attribute float aPhase;
+          attribute float aWeight;
+          varying vec2 vUv;
+          varying float vPhase;
+          varying float vWeight;
+
+          void main() {
+            vUv = aUv;
+            vPhase = aPhase;
+            vWeight = aWeight;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor;
+          uniform float uHover;
+          uniform float uTime;
+          varying vec2 vUv;
+          varying float vPhase;
+          varying float vWeight;
+
+          void main() {
+            float across = 1.0 - smoothstep(0.05, 1.0, abs(vUv.y));
+            float t = clamp(vUv.x, 0.0, 1.0);
+            float longFade = mix(1.0, 0.24, pow(t, 0.85));
+            float twinkle = 0.86 + 0.14 * sin(uTime * 1.45 + vPhase);
+            vec3 col = mix(vec3(0.95, 0.99, 1.0), uColor, smoothstep(0.0, 0.42, t));
+            float boost = 0.72 + uHover * 0.58;
+            float alpha = across * longFade * vWeight * twinkle * boost;
+            gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+          }
+        `,
+      })
+    );
+    const rayMesh = new THREE.Mesh(rayGeo, rayMat);
+    burstGroup.add(rayMesh);
+
+    const endpointGeo = track(createEndpointGeometry(specs, baseMaxRadius));
+    const endpointUniforms = {
+      uColor: { value: color.clone() },
+      uHover: { value: 0.0 },
+      uTime: { value: 0.0 },
+    };
+    const endpointMat = track(
+      new THREE.ShaderMaterial({
+        uniforms: endpointUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          attribute vec2 aUv;
+          attribute float aIsRing;
+          attribute float aPhase;
+          varying vec2 vUv;
+          varying float vIsRing;
+          varying float vPhase;
+
+          void main() {
+            vUv = aUv;
+            vIsRing = aIsRing;
+            vPhase = aPhase;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor;
+          uniform float uHover;
+          uniform float uTime;
+          varying vec2 vUv;
+          varying float vIsRing;
+          varying float vPhase;
+
+          void main() {
+            float d = length(vUv);
+            float solidDot = 1.0 - smoothstep(0.28, 0.72, d);
+            float ring = smoothstep(0.42, 0.58, d) * (1.0 - smoothstep(0.66, 0.86, d));
+            float shape = mix(solidDot, ring, vIsRing);
+            float coreHot = mix(1.0 - smoothstep(0.0, 0.34, d), 0.25, vIsRing);
+            vec3 col = mix(uColor, vec3(0.95, 0.99, 1.0), coreHot * 0.65);
+            float twinkle = 0.82 + 0.18 * sin(uTime * 1.9 + vPhase);
+            float alpha = shape * twinkle * (0.68 + uHover * 0.42);
+            gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+          }
+        `,
+      })
+    );
+    const endpointMesh = new THREE.Mesh(endpointGeo, endpointMat);
+    burstGroup.add(endpointMesh);
+
+    // 3. Axis-aligned luminous square core (signature Editions visual)
+    const coreGlowUniforms = {
+      uColor: { value: color.clone() },
+      uHover: { value: 0.0 },
+    };
+    const coreGlowMat = track(
+      new THREE.ShaderMaterial({
+        uniforms: coreGlowUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor;
+          uniform float uHover;
+          varying vec2 vUv;
+          void main() {
+            vec2 p = abs(vUv - vec2(0.5)) * 2.0;
+            float boxDist = max(p.x, p.y);
+            float outerGlow = pow(max(0.0, 1.0 - length(p) * 0.95), 2.1);
+            float crispSquare = 1.0 - smoothstep(0.32, 0.42, boxDist);
+            float innerHot = 1.0 - smoothstep(0.14, 0.22, boxDist);
+            vec3 col = mix(uColor, vec3(1.0), innerHot * 0.92 + outerGlow * 0.22);
+            float alpha = max(outerGlow * (0.48 + uHover * 0.34), crispSquare);
+            gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+          }
+        `,
+      })
+    );
+    const coreMesh = new THREE.Mesh(unitPlaneGeo, coreGlowMat);
+    coreMesh.scale.set(28, 28, 1);
+    coreMesh.position.z = 1.0;
+    group.add(coreMesh);
+
+    return {
+      node,
+      index,
+      group,
+      burstGroup,
+      coreMesh,
+      haloMesh,
+      haloUniforms,
+      rayUniforms,
+      endpointUniforms,
+      coreGlowUniforms,
+      hoverAmount: 0,
+      driftPhase: index * 1.37,
+      spinDir: index % 2 === 0 ? 1 : -1,
+      worldX: 0,
+      worldY: 0,
+      btn: null,
+    };
+  });
+
+  // === Interactive State ===
+  let paused = false;
+  let destroyed = false;
+  let rafId = 0;
+  let hoveredIdx = -1;
+  let highlightedIdx = -1;
+  let pointerX = -9999;
+  let pointerY = -9999;
+  let pointerNormX = 0;
+  let pointerNormY = 0;
+  let hasPointer = false;
+  let smoothPtrX = 0;
+  let smoothPtrY = 0;
+  const startTime = performance.now();
+
+  const emitHover = (idx) => {
+    if (typeof onHover === 'function') {
+      onHover(idx >= 0 ? nodes[idx].id : null);
     }
-
-    // 7-Day Mechanical Cadence Bezel choreography
-    bezelTiltGroup.rotation.set(curBezelPitchX, curBezelPitchY, 0);
-    bezelTiltGroup.scale.setScalar(curBezelScale);
-    bezelSpinGroup.rotation.z = -spinPhase * 0.36;
-
-    // Progressive highlight sweep across the 7 day index bars during Beat 2
-    const activeDayCursor = ((t * 0.72) % DAY_COUNT + DAY_COUNT) % DAY_COUNT;
-    for (let d = 0; d < dayBars.length; d++) {
-      const dist = Math.min(
-        Math.abs(activeDayCursor - d),
-        DAY_COUNT - Math.abs(activeDayCursor - d)
-      );
-      const pulse = Math.max(0, 1 - dist / 1.45);
-      const capMat = dayBars[d].capMat;
-      capMat.emissive.copy(currentRimColor);
-      capMat.emissiveIntensity = lerp(0.28, 0.42 + pulse * 1.15, curDialFocus);
-    }
-
-    // Very subtle dust drift
-    dustPoints.rotation.y = t * 0.015 + mouse.x * 0.03;
-    dustPoints.rotation.x = mouse.y * 0.02;
-
-    renderFrame();
   };
 
-  animate();
+  const overlay = createNodesOverlay(containerEl, nodes, {
+    onNodeEnter(idx) {
+      hoveredIdx = idx;
+      overlay.buttons[idx]?.classList.add('is-hovered');
+      emitHover(idx);
+      if (reduced || paused) renderFrame((performance.now() - startTime) * 0.001, true);
+    },
+    onNodeLeave(idx) {
+      if (hoveredIdx === idx) hoveredIdx = -1;
+      overlay.buttons[idx]?.classList.remove('is-hovered');
+      emitHover(hoveredIdx);
+      if (reduced || paused) renderFrame((performance.now() - startTime) * 0.001, true);
+    },
+    onNodeClick(idx) {
+      if (typeof onSelect === 'function') onSelect(nodes[idx].id);
+    },
+  });
+
+  nodeEntries.forEach((entry, i) => {
+    entry.btn = overlay.buttons[i];
+  });
+
+  function updateLayoutSize() {
+    const rect = containerEl.getBoundingClientRect();
+    width = Math.max(1, rect.width || containerEl.clientWidth || 800);
+    height = Math.max(1, rect.height || containerEl.clientHeight || 480);
+
+    const dpr = getDpr();
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(width, height, false);
+
+    camera.left = 0;
+    camera.right = width;
+    camera.top = height;
+    camera.bottom = 0;
+    camera.updateProjectionMatrix();
+
+    // Update starfield positions for new viewport
+    for (let i = 0; i < starCount; i++) {
+      starPositions[i * 3] = starNorms[i * 2] * width;
+      starPositions[i * 3 + 1] = (1 - starNorms[i * 2 + 1]) * height;
+    }
+    starPosAttr.needsUpdate = true;
+
+    renderFrame((performance.now() - startTime) * 0.001, reduced || paused);
+  }
+
+  function renderFrame(t, instant = false) {
+    if (destroyed) return;
+
+    const targetScale = clamp(Math.min(width, height) * 0.145 / baseMaxRadius, 0.58, 1.24);
+    const proximityRadius = clamp(Math.min(width, height) * 0.24, 90, 170);
+
+    starUniforms.uTime.value = t;
+
+    const ptrTargetX = !reduced && hasPointer ? pointerNormX : 0;
+    const ptrTargetY = !reduced && hasPointer ? pointerNormY : 0;
+    smoothPtrX = instant ? ptrTargetX : lerp(smoothPtrX, ptrTargetX, 0.06);
+    smoothPtrY = instant ? ptrTargetY : lerp(smoothPtrY, ptrTargetY, 0.06);
+
+    for (let i = 0; i < nodeEntries.length; i++) {
+      const entry = nodeEntries[i];
+      const basePxX = clamp(entry.node.x, 0.04, 0.96) * width;
+      const basePxY = clamp(entry.node.y, 0.08, 0.92) * height;
+
+      // Subtle mouse proximity illumination
+      let proximity = 0;
+      if (hasPointer) {
+        const d = Math.hypot(pointerX - basePxX, pointerY - basePxY);
+        if (d < proximityRadius) {
+          proximity = Math.pow(1 - d / proximityRadius, 1.6) * 0.65;
+        }
+      }
+
+      const isActive = i === hoveredIdx || i === highlightedIdx;
+      const targetHover = isActive ? 1.0 : proximity;
+      entry.hoverAmount = instant
+        ? targetHover
+        : lerp(entry.hoverAmount, targetHover, isActive ? 0.16 : 0.08);
+
+      const hVal = entry.hoverAmount;
+
+      // Gentle ambient breathing + synchronized parallax offset
+      const parallaxDepth = 5.5 + (i % 3) * 2.2;
+      const breathX = reduced ? 0 : Math.sin(t * 0.48 + entry.driftPhase) * 1.8;
+      const breathY = reduced ? 0 : Math.cos(t * 0.41 + entry.driftPhase * 1.2) * 1.8;
+      const offX = smoothPtrX * parallaxDepth + breathX;
+      const offY = smoothPtrY * (parallaxDepth * 0.78) + breathY;
+
+      const px = basePxX + offX;
+      const py = basePxY + offY;
+      entry.worldX = px;
+      entry.worldY = height - py;
+
+      entry.group.position.set(entry.worldX, entry.worldY, 0);
+
+      // Sync accessible button exactly with glowing core
+      if (entry.btn) {
+        entry.btn.style.transform = `translate3d(calc(-50% + ${offX.toFixed(2)}px), calc(-50% + ${offY.toFixed(2)}px), 0)`;
+      }
+
+      // Subtle breathing scale + hover expansion
+      const breathScale = reduced ? 1.0 : 1.0 + Math.sin(t * 0.95 + entry.driftPhase) * 0.032;
+      const burstScale = targetScale * breathScale * (1.0 + hVal * 0.16);
+      entry.burstGroup.scale.set(burstScale, burstScale, 1);
+      entry.burstGroup.rotation.z = reduced
+        ? 0
+        : Math.sin(t * 0.22 + entry.driftPhase) * 0.055 * entry.spinDir;
+
+      entry.haloMesh.scale.set(
+        baseMaxRadius * 2.5 * targetScale * (1 + hVal * 0.25),
+        baseMaxRadius * 2.5 * targetScale * (1 + hVal * 0.25),
+        1
+      );
+
+      // Crisp pulsing square core
+      const corePulse = reduced ? 1.0 : 1.0 + Math.sin(t * 2.2 + entry.driftPhase) * (0.04 + hVal * 0.08);
+      const coreSize = (26 + hVal * 8) * corePulse;
+      entry.coreMesh.scale.set(coreSize, coreSize, 1);
+
+      entry.haloUniforms.uHover.value = hVal;
+      entry.rayUniforms.uHover.value = hVal;
+      entry.rayUniforms.uTime.value = t;
+      entry.endpointUniforms.uHover.value = hVal;
+      entry.endpointUniforms.uTime.value = t;
+      entry.coreGlowUniforms.uHover.value = hVal;
+    }
+
+    // Update constellation filaments between live node positions
+    for (let i = 0; i < filamentObjects.length; i++) {
+      const f = filamentObjects[i];
+      const ea = nodeEntries[f.a];
+      const eb = nodeEntries[f.b];
+      const boost = Math.max(ea.hoverAmount, eb.hoverAmount);
+      writeFilamentQuad(f.posAttr, ea.worldX, ea.worldY, eb.worldX, eb.worldY, 1.0 + boost * 0.6);
+      f.uniforms.uBoost.value = boost;
+      f.uniforms.uTime.value = t;
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  function animate(now) {
+    if (destroyed || paused || reduced) return;
+    renderFrame((now - startTime) * 0.001, false);
+    rafId = requestAnimationFrame(animate);
+  }
+
+  const onPointerMove = (e) => {
+    const rect = containerEl.getBoundingClientRect();
+    pointerX = e.clientX - rect.left;
+    pointerY = e.clientY - rect.top;
+    pointerNormX = clamp((pointerX / Math.max(1, rect.width) - 0.5) * 2, -1, 1);
+    pointerNormY = clamp((pointerY / Math.max(1, rect.height) - 0.5) * 2, -1, 1);
+    hasPointer = true;
+  };
+  const onPointerLeave = () => {
+    hasPointer = false;
+    pointerX = -9999;
+    pointerY = -9999;
+  };
+
+  containerEl.addEventListener('pointermove', onPointerMove, { passive: true });
+  containerEl.addEventListener('pointerleave', onPointerLeave, { passive: true });
+
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateLayoutSize) : null;
+  if (ro) ro.observe(containerEl);
+  else window.addEventListener('resize', updateLayoutSize, { passive: true });
+
+  // Initial draw
+  renderFrame(0, true);
+  if (!reduced) {
+    rafId = requestAnimationFrame(animate);
+  }
 
   return {
     pause() {
-      pausedExternally = true;
-      running = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = null;
+      paused = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     },
     resume() {
-      pausedExternally = false;
-      if (running || window.innerWidth < 768) return;
-      running = true;
-      lastTime = clock.getElapsedTime();
-      animate();
+      if (destroyed || reduced) return;
+      if (!paused) return;
+      paused = false;
+      rafId = requestAnimationFrame(animate);
     },
-    setProgress(p) {
-      if (typeof p === 'number' && Number.isFinite(p)) {
-        hasProgressInput = true;
-        scrollProgress = clamp(p, 0, 1);
+    highlightNode(id) {
+      let nextIdx = -1;
+      overlay.buttons.forEach((b) => b.classList.remove('is-highlighted'));
+      if (id != null && overlay.buttonsById.has(id)) {
+        const entry = overlay.buttonsById.get(id);
+        nextIdx = entry.index;
+        entry.btn.classList.add('is-highlighted');
       }
-    },
-    setChapter(chapterIndex) {
-      if (
-        !hasProgressInput &&
-        typeof chapterIndex === 'number' &&
-        Number.isFinite(chapterIndex)
-      ) {
-        const idx = clamp(Math.round(chapterIndex), 0, BEAT_PROGRESS.length - 1);
-        scrollProgress = BEAT_PROGRESS[idx];
-      }
-    },
-    setActiveSubject(index, hexColor) {
-      const num = Number(index);
-      if (!Number.isFinite(num) || num < 0 || num >= BLADE_COUNT) {
-        activeSubjectIndex = -1;
-        activeSubjectColor.set(PLATINUM_SILVER);
-        return;
-      }
-      activeSubjectIndex = Math.floor(num);
-      if (hexColor) {
-        try {
-          activeSubjectColor.set(hexColor);
-        } catch {
-          activeSubjectColor.set(PLATINUM_SILVER);
-        }
-      } else {
-        activeSubjectColor.set(PLATINUM_SILVER);
-      }
-    },
-    setAccent(hexColor) {
-      if (!hexColor) {
-        globalAccentColor.set(PLATINUM_SILVER);
-        return;
-      }
-      try {
-        globalAccentColor.set(hexColor);
-      } catch {
-        globalAccentColor.set(PLATINUM_SILVER);
+      highlightedIdx = nextIdx;
+      if (reduced || paused) {
+        renderFrame((performance.now() - startTime) * 0.001, true);
       }
     },
     destroy() {
-      pausedExternally = true;
-      running = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = null;
+      destroyed = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (ro) ro.disconnect();
+      else window.removeEventListener('resize', updateLayoutSize);
+      containerEl.removeEventListener('pointermove', onPointerMove);
+      containerEl.removeEventListener('pointerleave', onPointerLeave);
+      overlay.destroy();
 
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('resize', onResize);
-
-      // Geometries
-      coreSpindleGeo.dispose();
-      collarGeo.dispose();
-      capRingGeo.dispose();
-      innerIrisGeo.dispose();
-      fresnelGeo.dispose();
-      bladeGeos.frameGeo.dispose();
-      bladeGeos.glassGeo.dispose();
-      bladeGeos.edgeGeo.dispose();
-      bladeGeos.sideRailGeo.dispose();
-      bladeGeos.pinGeo.dispose();
-      bladeGeos.labelGeo.dispose();
-      bezelGeo.dispose();
-      trackGeo.dispose();
-      trimRingGeo.dispose();
-      dayBarGeo.dispose();
-      dayCapGeo.dispose();
-      tickGeo.dispose();
-      dustGeo.dispose();
-
-      // Materials
-      titaniumMat.dispose();
-      bezelTitaniumMat.dispose();
-      darkGraphiteMat.dispose();
-      obsidianCoreMat.dispose();
-      smokedGlassMat.dispose();
-      fastenerMat.dispose();
-      innerIrisMat.dispose();
-      fresnelMat.dispose();
-      trimRingMat.dispose();
-      tickMat.dispose();
-      dustMat.dispose();
-      for (const m of labelMaterials) m.dispose();
-      for (const m of edgeMaterials) m.dispose();
-      for (const m of dayCapMaterials) m.dispose();
-
-      // Textures & PMREM environment
-      textures.normalMap.dispose();
-      textures.roughnessMap.dispose();
-      textures.bezelNormalMap.dispose();
-      textures.bezelRoughnessMap.dispose();
-      dustTex.dispose();
-      for (const tex of labelTextures) tex.dispose();
-      envRT.dispose();
-
-      // Post-processing composer & passes
-      if (renderPass && typeof renderPass.dispose === 'function') renderPass.dispose();
-      if (bloomPass && typeof bloomPass.dispose === 'function') bloomPass.dispose();
-      if (outputPass && typeof outputPass.dispose === 'function') outputPass.dispose();
-      if (composer && typeof composer.dispose === 'function') composer.dispose();
-
+      for (let i = 0; i < disposables.length; i++) {
+        if (typeof disposables[i].dispose === 'function') disposables[i].dispose();
+      }
       renderer.dispose();
+      if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     },
+  };
+}
+
+/**
+ * Lightweight 2D Canvas animated radial starburst for Shopify Editions chapter openers.
+ * Uses IntersectionObserver so it only animates when visible in the viewport.
+ */
+export function initChapterBurst(canvasEl, colorHex = DEFAULT_COLOR) {
+  const noop = { destroy() {} };
+  if (!canvasEl) return noop;
+
+  const ctx = canvasEl.getContext('2d');
+  if (!ctx) return noop;
+
+  const reduced = isReducedMotion();
+  const baseColor = colorHex || DEFAULT_COLOR;
+  const rand = createSeededRandom(`chapter-burst:${baseColor}:${canvasEl.id || ''}`);
+
+  // 14–18 crisp radial rays matching Shopify Editions' chapter opener starburst
+  const rayCount = 14 + Math.floor(rand() * 5);
+  const rays = [];
+  for (let i = 0; i < rayCount; i++) {
+    const baseAngle = (i / rayCount) * Math.PI * 2;
+    const jitter = (rand() - 0.5) * 0.12;
+    const isMajor = i % 3 === 0;
+    const isHollowRing = !isMajor && i % 4 === 1;
+    const lengthNorm = isMajor ? 0.82 + rand() * 0.14 : 0.44 + rand() * 0.36;
+    const hasEndpoint = isHollowRing || isMajor || rand() > 0.35;
+    rays.push({
+      angle: baseAngle + jitter,
+      lengthNorm,
+      isMajor,
+      isHollowRing,
+      hasEndpoint,
+      width: isMajor ? 1.55 : 0.95,
+      dotRadius: isHollowRing ? 4.4 : isMajor ? 2.8 : 2.1,
+      phase: rand() * Math.PI * 2,
+    });
+  }
+
+  let width = 160;
+  let height = 160;
+  let dpr = 1;
+  let isVisible = true;
+  let destroyed = false;
+  let rafId = 0;
+  const startTime = performance.now();
+
+  function resize() {
+    const rect = canvasEl.getBoundingClientRect();
+    width = Math.max(48, rect.width || canvasEl.clientWidth || 180);
+    height = Math.max(48, rect.height || canvasEl.clientHeight || 180);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvasEl.width = Math.round(width * dpr);
+    canvasEl.height = Math.round(height * dpr);
+    draw((performance.now() - startTime) * 0.001);
+  }
+
+  function draw(t) {
+    if (destroyed) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const maxR = Math.min(width, height) * 0.44;
+    const drift = reduced ? 0 : t * 0.085;
+    const breathe = reduced ? 1 : 1 + Math.sin(t * 1.1) * 0.03;
+
+    // Soft ambient radial glow behind square core
+    const bgGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR * 0.92);
+    bgGlow.addColorStop(0, colorToRgba(baseColor, 0.28));
+    bgGlow.addColorStop(0.45, colorToRgba(baseColor, 0.08));
+    bgGlow.addColorStop(1, colorToRgba(baseColor, 0));
+    ctx.fillStyle = bgGlow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle concentric hairline reticle arc
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * 0.34, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial rays with gradient + endpoint nodes / hollow rings
+    for (let i = 0; i < rays.length; i++) {
+      const r = rays[i];
+      const ang = r.angle + drift;
+      const pulse = reduced ? 1 : 0.9 + 0.1 * Math.sin(t * 1.4 + r.phase);
+      const len = maxR * r.lengthNorm * breathe * (0.97 + 0.03 * pulse);
+      const inner = 7;
+
+      const x1 = cx + Math.cos(ang) * inner;
+      const y1 = cy + Math.sin(ang) * inner;
+      const x2 = cx + Math.cos(ang) * len;
+      const y2 = cy + Math.sin(ang) * len;
+
+      const rg = ctx.createLinearGradient(x1, y1, x2, y2);
+      rg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      rg.addColorStop(0.32, colorToRgba(baseColor, r.isMajor ? 0.85 : 0.62));
+      rg.addColorStop(1, colorToRgba(baseColor, (r.isMajor ? 0.38 : 0.2) * pulse));
+
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = r.width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      if (r.hasEndpoint) {
+        ctx.beginPath();
+        ctx.arc(x2, y2, r.dotRadius, 0, Math.PI * 2);
+        if (r.isHollowRing) {
+          ctx.strokeStyle = colorToRgba('#ffffff', 0.82 * pulse);
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          // Tiny tinted center dot inside hollow ring
+          ctx.beginPath();
+          ctx.arc(x2, y2, 1.3, 0, Math.PI * 2);
+          ctx.fillStyle = colorToRgba(baseColor, 0.85);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = r.isMajor
+            ? 'rgba(255, 255, 255, 0.92)'
+            : colorToRgba(baseColor, 0.78 * pulse);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Crisp axis-aligned bright square core
+    const outerSq = 11 * (reduced ? 1 : 1 + Math.sin(t * 2.0) * 0.05);
+    ctx.save();
+    ctx.shadowColor = baseColor;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(cx - outerSq / 2, cy - outerSq / 2, outerSq, outerSq);
+    ctx.restore();
+
+    const innerSq = outerSq * 0.56;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - innerSq / 2, cy - innerSq / 2, innerSq, innerSq);
+  }
+
+  function loop(now) {
+    if (destroyed || reduced || !isVisible) {
+      rafId = 0;
+      return;
+    }
+    draw((now - startTime) * 0.001);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (destroyed || reduced || !isVisible || rafId) return;
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+  if (ro) ro.observe(canvasEl);
+  else window.addEventListener('resize', resize, { passive: true });
+
+  let io = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        isVisible = Boolean(entry && entry.isIntersecting);
+        if (isVisible) startLoop();
+        else stopLoop();
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(canvasEl);
+  }
+
+  resize();
+  if (!reduced && isVisible) startLoop();
+
+  return {
+    destroy() {
+      destroyed = true;
+      stopLoop();
+      if (io) io.disconnect();
+      if (ro) ro.disconnect();
+      else window.removeEventListener('resize', resize);
+    },
+  };
+}
+
+/**
+ * Thin backward-compatibility no-op alias so legacy imports never break.
+ */
+export function initHeroScene() {
+  return {
+    pause() {},
+    resume() {},
+    setProgress() {},
+    setChapter() {},
+    setActiveSubject() {},
+    setAccent() {},
+    destroy() {},
   };
 }
