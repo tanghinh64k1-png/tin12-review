@@ -59,6 +59,7 @@ import {
   bindBookTilt,
   bindMagneticButtons,
 } from './effects.js';
+import { initPlannerDial } from './plannerScene.js';
 
 const DEFAULT_ACCENT = '#e5e7eb';
 const CUSTOM_COVERS_KEY = 'mthong_custom_covers_v1';
@@ -164,10 +165,11 @@ const state = {
     shuffleOptions: prefs.shuffleOptions ?? true,
   },
   homeTodayTab: 'today', // 'today' | 'tomorrow' (mobile tabs)
-  plannerFormOpen: true,
-  plannerMode: 'date', // 'date' | 'recurring'
-  plannerRecurringDays: new Set([1, 3, 5]), // T2-T4-T6 default
-  plannerMobileDayKey: formatDateKey(getTodayDate()),
+  plannerViewMode: 'day', // 'day' | 'week'
+  plannerSelectedDayIndex: null, // 0..6 (Mon..Sun), initialized to today on first render
+  plannerQuickRecurring: false,
+  plannerDialogMode: 'date', // 'date' | 'recurring'
+  plannerDialogRecurringDays: new Set([1, 3, 5]), // T2-T4-T6 default
   mistakesSubjectFilter: 'all', // 'all' | subjectId
   session: null,
   lastResult: null,
@@ -489,7 +491,12 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
     const resolved = getSubjectById(subjectId || state.activeSubjectId) || SUBJECTS[0];
     state.activeSubjectId = resolved.id;
   }
+  const prevView = state.view;
   state.view = nextView;
+
+  if (prevView === 'planner' && nextView !== 'planner') {
+    plannerDial?.pause();
+  }
 
   const isHome = nextView === 'home';
   document.body.classList.toggle('is-home', isHome);
@@ -539,7 +546,11 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 
   if (nextView === 'subjects') renderSubjectsHubView();
   if (nextView === 'subject') renderSubjectWorkspaceView();
-  if (nextView === 'planner') renderPlannerView();
+  if (nextView === 'planner') {
+    ensurePlannerDial();
+    renderPlannerView();
+    plannerDial?.resume();
+  }
   if (nextView === 'mistakes') renderMistakesView();
   if (nextView === 'history') renderHistoryView();
 
@@ -1420,283 +1431,752 @@ function renderSubjectWorkspaceView() {
   });
 }
 
-// ===== WEEKLY PLANNER VIEW =====
+// ===== WEEKLY PLANNER VIEW (Horological Dark Carbon + 3D Mechanical Dial) =====
+let plannerDial = null;
+
+const PLANNER_SAMPLE_TASKS = [
+  {
+    title: 'Ôn 25 câu trắc nghiệm Tin học',
+    subjectId: 'tin-hoc',
+    daysOfWeek: [1, 3, 5],
+    note: 'Tập trung các câu mức Hiểu & Vận dụng',
+  },
+  {
+    title: 'Giải 1 đề Toán khảo sát hàm số',
+    subjectId: 'toan',
+    daysOfWeek: [2, 4, 6],
+    note: 'Bấm giờ 45 phút nghiêm túc',
+  },
+  {
+    title: 'Ôn từ vựng & đọc hiểu Tiếng Anh',
+    subjectId: 'tieng-anh',
+    daysOfWeek: [1, 2, 3, 4, 5, 6, 0],
+    note: '15–20 phút mỗi tối',
+  },
+  {
+    title: 'Tổng ôn câu sai trong tuần',
+    subjectId: null,
+    daysOfWeek: [0],
+    note: 'Mở mục Ôn câu sai để làm lại toàn bộ',
+  },
+];
+
+const PLANNER_QUICK_SUGGESTIONS = [
+  { title: 'Ôn 20 câu Tin học', subjectId: 'tin-hoc' },
+  { title: 'Giải đề Toán 30 phút', subjectId: 'toan' },
+  { title: 'Ôn từ vựng Tiếng Anh', subjectId: 'tieng-anh' },
+];
+
+function getWeekDayStats(weekDays, tasks) {
+  return weekDays.map((day) => {
+    const dayTasks = getTasksForDate(tasks, day.dateObj);
+    const doneCount = dayTasks.filter((t) => isTaskCompletedOnDate(t, day.dateObj)).length;
+    const totalCount = dayTasks.length;
+    const ratio = totalCount > 0 ? doneCount / totalCount : 0;
+    return { day, dayTasks, doneCount, totalCount, ratio };
+  });
+}
+
+function ensurePlannerSelectedIndex(weekDays) {
+  if (
+    !Number.isInteger(state.plannerSelectedDayIndex) ||
+    state.plannerSelectedDayIndex < 0 ||
+    state.plannerSelectedDayIndex > 6
+  ) {
+    const todayIdx = weekDays.findIndex((d) => d.isToday);
+    state.plannerSelectedDayIndex = todayIdx >= 0 ? todayIdx : 0;
+  }
+  return state.plannerSelectedDayIndex;
+}
+
+function ensurePlannerDial() {
+  if (plannerDial) return plannerDial;
+  const canvas = document.getElementById('planner-dial-canvas');
+  if (!canvas) return null;
+  try {
+    plannerDial = initPlannerDial(canvas, {
+      onSelectDay: (idx) => selectPlannerDay(idx),
+    });
+  } catch {
+    plannerDial = null;
+  }
+  return plannerDial;
+}
+
+function syncPlannerDial(weekStats) {
+  if (!plannerDial || !Array.isArray(weekStats)) return;
+  const idx = Math.max(0, Math.min(6, state.plannerSelectedDayIndex ?? 0));
+  plannerDial.setSelectedDay(idx);
+  plannerDial.setWeekProgress(weekStats.map((s) => s.ratio));
+}
+
+function selectPlannerDay(idx) {
+  const clamped = Math.max(0, Math.min(6, Number(idx) || 0));
+  state.plannerSelectedDayIndex = clamped;
+  renderPlannerView();
+}
+
+function syncHomePlannerState() {
+  renderHomeTodayCard();
+  renderHomeShelves();
+}
+
+function renderPlannerRingSvg(ratio, isComplete) {
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, ratio || 0));
+  const offset = c * (1 - clamped);
+  return `
+    <svg class="filmstrip-ring" viewBox="0 0 34 34" aria-hidden="true">
+      <circle class="filmstrip-ring-track" cx="17" cy="17" r="${r}" />
+      <circle
+        class="filmstrip-ring-fill ${isComplete ? 'is-complete' : ''}"
+        cx="17"
+        cy="17"
+        r="${r}"
+        stroke-dasharray="${c.toFixed(2)}"
+        stroke-dashoffset="${offset.toFixed(2)}"
+      />
+    </svg>
+  `;
+}
+
+function openPlannerTaskDialog({ dateKey = null, mode = null } = {}) {
+  const dialog = document.getElementById('planner-task-dialog');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+
+  const weekDays = getCurrentWeekDays(new Date());
+  const selectedIdx = ensurePlannerSelectedIndex(weekDays);
+  const selectedDay = weekDays[selectedIdx];
+
+  const subjSelect = document.getElementById('pd-subject');
+  if (subjSelect) {
+    subjSelect.innerHTML = `<option value="">Chung</option>${SUBJECTS.map(
+      (s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`
+    ).join('')}`;
+  }
+
+  const titleEl = document.getElementById('pd-title');
+  const noteEl = document.getElementById('pd-note');
+  const dateEl = document.getElementById('pd-date');
+  const statusEl = document.getElementById('pd-status');
+  if (titleEl) titleEl.value = '';
+  if (noteEl) noteEl.value = '';
+  if (dateEl) dateEl.value = dateKey || selectedDay.dateKey;
+  if (statusEl) {
+    statusEl.hidden = true;
+    statusEl.textContent = '';
+  }
+
+  state.plannerDialogMode = mode || (state.plannerQuickRecurring ? 'recurring' : 'date');
+  syncPlannerDialogModeUI();
+  dialog.showModal();
+  setTimeout(() => titleEl?.focus(), 30);
+}
+
+function syncPlannerDialogModeUI() {
+  const isRecurring = state.plannerDialogMode === 'recurring';
+  document.querySelectorAll('[data-pd-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.pdMode === state.plannerDialogMode);
+  });
+  const dateWrap = document.getElementById('pd-date-wrap');
+  const recurWrap = document.getElementById('pd-recurring-wrap');
+  const dateEl = document.getElementById('pd-date');
+  if (dateWrap) dateWrap.hidden = isRecurring;
+  if (recurWrap) recurWrap.hidden = !isRecurring;
+  if (dateEl) dateEl.required = !isRecurring;
+
+  const picker = document.getElementById('pd-dow-picker');
+  if (picker) {
+    picker.innerHTML = DAY_META.map((m) => {
+      const selected = state.plannerDialogRecurringDays.has(m.dow);
+      return `<button type="button" class="dow-chip ${selected ? 'is-selected' : ''}" data-pd-dow="${m.dow}" aria-pressed="${selected}">${m.short}</button>`;
+    }).join('');
+    picker.querySelectorAll('[data-pd-dow]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dow = Number(btn.dataset.pdDow);
+        if (state.plannerDialogRecurringDays.has(dow)) state.plannerDialogRecurringDays.delete(dow);
+        else state.plannerDialogRecurringDays.add(dow);
+        syncPlannerDialogModeUI();
+      });
+    });
+  }
+}
+
+function seedSamplePlannerTasks() {
+  const existingTitles = new Set(getTasks().map((t) => t.title.trim().toLowerCase()));
+  let addedCount = 0;
+  for (const sample of PLANNER_SAMPLE_TASKS) {
+    if (existingTitles.has(sample.title.toLowerCase())) continue;
+    addTask(
+      createTaskObject({
+        title: sample.title,
+        subjectId: sample.subjectId,
+        recurring: true,
+        daysOfWeek: sample.daysOfWeek,
+        note: sample.note,
+      })
+    );
+    addedCount += 1;
+  }
+  syncHomePlannerState();
+  renderPlannerView();
+  if (addedCount > 0) {
+    showToast(`Đã thêm ${addedCount} nhiệm vụ mẫu lặp lại hàng tuần.`);
+  } else {
+    showToast('Các nhiệm vụ mẫu đã có sẵn trong lịch tuần.');
+  }
+}
+
+function renderPlannerTaskRowHtml(task, dayObj, dateKey) {
+  const done = isTaskCompletedOnDate(task, dayObj);
+  const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+  return `
+    <div class="planner-task-row ${done ? 'is-done' : ''}">
+      <button
+        type="button"
+        class="planner-check"
+        data-pl-toggle="${escapeHtml(task.id)}"
+        data-date-key="${dateKey}"
+        aria-label="${done ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}: ${escapeHtml(task.title)}"
+      >
+        ${done ? getCheckSvg() : ''}
+      </button>
+      <div class="planner-task-body">
+        <div class="planner-task-title">${escapeHtml(task.title)}</div>
+        ${task.note ? `<div class="planner-task-note">${escapeHtml(task.note)}</div>` : ''}
+        <div class="planner-task-meta">
+          <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
+            <span class="planner-subject-dot" aria-hidden="true"></span>
+            ${escapeHtml(subj ? subj.name : 'Chung')}
+          </span>
+          ${task.recurring ? '<span class="planner-recur-pill">Lặp hàng tuần</span>' : ''}
+        </div>
+      </div>
+      <button
+        type="button"
+        class="planner-delete-btn"
+        data-pl-delete="${escapeHtml(task.id)}"
+        aria-label="Xóa nhiệm vụ ${escapeHtml(task.title)}"
+      >
+        ${getTrashSvg()}
+      </button>
+    </div>
+  `;
+}
+
 function renderPlannerView() {
+  const headerLeft = document.getElementById('planner-header-left');
+  const dialReadout = document.getElementById('planner-dial-readout');
   const container = document.getElementById('planner-content');
   if (!container) return;
 
   const tasks = getTasks();
   const weekDays = getCurrentWeekDays(new Date());
   const weekKey = getWeekKey(new Date());
-  const todayObj = getTodayDate();
-  const tomorrowObj = getTomorrowDate();
-  const todayKey = formatDateKey(todayObj);
-
-  const todayTasks = getTasksForDate(tasks, todayObj);
-  const todayDone = todayTasks.filter((t) => isTaskCompletedOnDate(t, todayObj)).length;
-  const todayRatio = todayTasks.length ? todayDone / todayTasks.length : 0;
-
-  const tomorrowTasks = getTasksForDate(tasks, tomorrowObj);
-  const recurringCount = tasks.filter((t) => t.recurring).length;
-
   const rangeLabel = `${weekDays[0].dateLabel} – ${weekDays[6].dateLabel}`;
-  if (!weekDays.some((d) => d.dateKey === state.plannerMobileDayKey)) {
-    state.plannerMobileDayKey = todayKey;
-  }
+  const weekStats = getWeekDayStats(weekDays, tasks);
+  const selectedIdx = ensurePlannerSelectedIndex(weekDays);
+  const selectedStat = weekStats[selectedIdx];
+  const selectedDay = selectedStat.day;
 
-  container.innerHTML = `
-    <div class="section-head">
-      <div>
-        <span class="section-kicker">TUẦN ${escapeHtml(weekKey)} · ${rangeLabel}</span>
-        <h2 class="section-title">Lịch tuần &amp; Mục tiêu</h2>
-        <p class="section-desc">
-          Quản lý việc học từ Thứ 2 đến Chủ nhật. Nhiệm vụ <strong>lặp lại hàng tuần</strong> tự động làm mới vào mỗi Thứ 2.
-        </p>
-      </div>
-      <div class="section-tools">
-        <button class="btn-ghost-sm" id="btn-planner-back-home" type="button">← Về kệ sách</button>
-        <button class="btn-primary" id="btn-toggle-planner-form" type="button">
-          ${state.plannerFormOpen ? 'Ẩn biểu mẫu' : '+ Thêm nhiệm vụ'}
+  const tomorrowObj = getTomorrowDate();
+  const tomorrowKey = formatDateKey(tomorrowObj);
+  const tomorrowTasks = getTasksForDate(tasks, tomorrowObj);
+  const tomorrowWeekIdx = weekDays.findIndex((d) => d.dateKey === tomorrowKey);
+  const recurringTasks = tasks.filter((t) => t.recurring);
+
+  // Sync 3D Mechanical Dial
+  syncPlannerDial(weekStats);
+
+  // Left Split Header
+  if (headerLeft) {
+    headerLeft.innerHTML = `
+      <span class="planner-kicker">
+        <span class="planner-kicker-dot" aria-hidden="true"></span>
+        <span>TUẦN ${escapeHtml(weekKey)} · ${rangeLabel}</span>
+      </span>
+      <h2 class="planner-display-title">Lịch tuần</h2>
+      <p class="planner-subtitle">
+        Nhịp học từ Thứ 2 đến Chủ nhật. Nhiệm vụ <strong>lặp lại hàng tuần</strong> tự động làm mới vào mỗi Thứ 2.
+      </p>
+      <div class="planner-actions-row">
+        <button class="planner-btn-metallic" id="btn-planner-open-dialog" type="button">
+          + Thêm nhiệm vụ
+        </button>
+        <button class="planner-btn-hairline" id="btn-planner-seed-sample" type="button">
+          Lịch mẫu
+        </button>
+        <div class="planner-view-toggle" role="group" aria-label="Chế độ xem lịch">
+          <button
+            type="button"
+            class="planner-view-tab ${state.plannerViewMode === 'day' ? 'is-active' : ''}"
+            data-pview="day"
+            aria-pressed="${state.plannerViewMode === 'day'}"
+          >
+            Theo ngày
+          </button>
+          <button
+            type="button"
+            class="planner-view-tab ${state.plannerViewMode === 'week' ? 'is-active' : ''}"
+            data-pview="week"
+            aria-pressed="${state.plannerViewMode === 'week'}"
+          >
+            Xem cả tuần
+          </button>
+        </div>
+        <button class="planner-btn-hairline" id="btn-planner-back-home" type="button">
+          ← Về kệ sách
         </button>
       </div>
-    </div>
+    `;
+  }
 
-    <div class="planner-summary-grid">
-      <div class="planner-stat-card is-today">
-        <div class="planner-stat-label">Hôm nay</div>
-        <div class="planner-stat-val">${todayDone}/${todayTasks.length}</div>
-        <div class="progress-track">
-          <div class="progress-fill" style="--progress:${todayRatio};background:#22c55e"></div>
-        </div>
-      </div>
+  // Dial Corner Readout
+  if (dialReadout) {
+    dialReadout.innerHTML = `
+      <span class="planner-dial-readout-main">
+        ${selectedDay.label} · ${selectedDay.dateLabel} — ${selectedStat.doneCount}/${selectedStat.totalCount} việc
+      </span>
+      <span class="planner-dial-readout-hint">Bấm mặt số để chọn ngày</span>
+    `;
+  }
 
-      <div class="planner-stat-card">
-        <div class="planner-stat-label">Ngày mai</div>
-        <div class="planner-stat-val">${tomorrowTasks.length} việc</div>
-        <div class="planner-stat-sub">
-          ${tomorrowTasks.length ? escapeHtml(tomorrowTasks[0].title) + (tomorrowTasks.length > 1 ? ` (+${tomorrowTasks.length - 1})` : '') : 'Chưa có lịch cho ngày mai'}
-        </div>
-      </div>
-
-      <div class="planner-stat-card">
-        <div class="planner-stat-label">Lặp hàng tuần</div>
-        <div class="planner-stat-val">${recurringCount} mục tiêu</div>
-        <div class="planner-stat-sub">Tự đặt lại trạng thái vào Thứ 2</div>
-      </div>
-    </div>
-
-    ${
-      state.plannerFormOpen
-        ? `<div class="planner-form-card">
-            <div class="planner-form-head">
-              <h3>Thêm nhiệm vụ mới</h3>
-              <div class="mode-switch" role="group" aria-label="Kiểu lịch">
-                <button type="button" class="mode-btn ${state.plannerMode === 'date' ? 'is-active' : ''}" data-pmode="date">Ngày cụ thể</button>
-                <button type="button" class="mode-btn ${state.plannerMode === 'recurring' ? 'is-active' : ''}" data-pmode="recurring">Lặp lại hàng tuần</button>
-              </div>
-            </div>
-
-            <form id="planner-add-form" class="studio-form">
-              <div class="form-row-3">
-                <label class="field">
-                  <span>Nội dung nhiệm vụ</span>
-                  <input type="text" id="pl-title" class="studio-input" placeholder="Ví dụ: Làm 20 câu Tin học Bài 9" required />
-                </label>
-
-                <label class="field">
-                  <span>Môn học</span>
-                  <select id="pl-subject" class="studio-input">
-                    <option value="">Chung</option>
-                    ${SUBJECTS.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
-                  </select>
-                </label>
-
-                <label class="field">
-                  <span>Ghi chú (tùy chọn)</span>
-                  <input type="text" id="pl-note" class="studio-input" placeholder="Vd: 30 phút buổi tối" />
-                </label>
-              </div>
-
-              ${
-                state.plannerMode === 'date'
-                  ? `<label class="field" style="max-width:240px">
-                      <span>Chọn ngày</span>
-                      <input type="date" id="pl-date" class="studio-input" value="${todayKey}" required />
-                    </label>`
-                  : `<div class="field">
-                      <span>Chọn các thứ lặp lại hàng tuần</span>
-                      <div class="dow-picker" role="group" aria-label="Chọn thứ trong tuần">
-                        ${DAY_META.map((m) => {
-                          const selected = state.plannerRecurringDays.has(m.dow);
-                          return `<button type="button" class="dow-chip ${selected ? 'is-selected' : ''}" data-dow="${m.dow}" aria-pressed="${selected}">${m.short}</button>`;
-                        }).join('')}
-                      </div>
-                    </div>`
-              }
-
-              <div class="app-dialog-actions" style="justify-content:flex-start">
-                <button type="submit" class="btn-primary">Lưu vào lịch tuần</button>
-              </div>
-            </form>
-          </div>`
-        : ''
-    }
-
-    <div class="mobile-day-tabs" role="tablist" aria-label="Chọn ngày trong tuần">
-      ${weekDays
-        .map((day) => {
-          const dayTasks = getTasksForDate(tasks, day.dateObj);
-          const isActive = day.dateKey === state.plannerMobileDayKey;
+  // 7-Day Horizontal Metallic Filmstrip
+  const filmstripHtml = `
+    <div class="planner-filmstrip" role="tablist" aria-label="Chọn ngày từ Thứ 2 đến Chủ nhật">
+      ${weekStats
+        .map(({ day, doneCount, totalCount, ratio }, idx) => {
+          const isSelected = idx === selectedIdx;
+          const isComplete = totalCount > 0 && doneCount === totalCount;
+          const cls = ['filmstrip-day'];
+          if (day.isToday) cls.push('is-today');
+          if (isSelected) cls.push('is-selected');
+          if (isComplete) cls.push('is-complete');
           return `
-            <button type="button" class="mobile-day-tab ${isActive ? 'is-active' : ''}" data-mobile-day="${day.dateKey}" role="tab" aria-selected="${isActive}">
-              <strong>${day.short}</strong>
-              <span>${day.dateLabel} (${dayTasks.length})</span>
+            <button
+              type="button"
+              class="${cls.join(' ')}"
+              data-strip-day="${idx}"
+              role="tab"
+              aria-selected="${isSelected}"
+              aria-label="${day.label} ${day.dateLabel}, ${doneCount}/${totalCount} hoàn thành"
+            >
+              ${day.isToday ? '<span class="filmstrip-today-tag">Nay</span>' : ''}
+              <div class="filmstrip-day-top">
+                <span class="filmstrip-day-short">${day.short}</span>
+                <span class="filmstrip-day-date">${day.dateLabel}</span>
+              </div>
+              <div class="filmstrip-ring-wrap">
+                ${renderPlannerRingSvg(ratio, isComplete)}
+              </div>
+              <span class="filmstrip-count">${doneCount}/${totalCount}</span>
             </button>
-          `;
-        })
-        .join('')}
-    </div>
-
-    <div class="week-grid">
-      ${weekDays
-        .map((day) => {
-          const dayTasks = getTasksForDate(tasks, day.dateObj);
-          const doneNum = dayTasks.filter((t) => isTaskCompletedOnDate(t, day.dateObj)).length;
-          const colCls = ['day-column'];
-          if (day.isToday) colCls.push('is-today');
-          else if (day.isTomorrow) colCls.push('is-tomorrow');
-          if (day.dateKey === state.plannerMobileDayKey) colCls.push('is-mobile-active');
-
-          return `
-            <article class="${colCls.join(' ')}" data-day-key="${day.dateKey}">
-              <div class="day-col-head">
-                <div>
-                  <h3 class="day-col-title">${day.label}</h3>
-                  <span class="day-col-date">${day.dateLabel} · ${doneNum}/${dayTasks.length}</span>
-                </div>
-                ${
-                  day.isToday
-                    ? '<span class="day-pill is-today">Hôm nay</span>'
-                    : day.isTomorrow
-                      ? '<span class="day-pill is-tomorrow">Ngày mai</span>'
-                      : ''
-                }
-              </div>
-
-              <div class="task-list">
-                ${
-                  dayTasks.length
-                    ? dayTasks
-                        .map((task) => {
-                          const done = isTaskCompletedOnDate(task, day.dateObj);
-                          const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
-                          return `
-                            <div class="task-item ${done ? 'is-done' : ''}">
-                              <button
-                                type="button"
-                                class="task-check"
-                                data-pl-toggle="${escapeHtml(task.id)}"
-                                data-date-key="${day.dateKey}"
-                                aria-label="${done ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}: ${escapeHtml(task.title)}"
-                              >
-                                ${done ? getCheckSvg() : ''}
-                              </button>
-                              <div class="task-body">
-                                <div class="task-title">${escapeHtml(task.title)}</div>
-                                ${task.note ? `<div class="task-note">${escapeHtml(task.note)}</div>` : ''}
-                                <div class="task-tags">
-                                  <span class="task-chip" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
-                                    <span class="task-chip-dot" aria-hidden="true"></span>
-                                    ${escapeHtml(subj ? subj.shortName : 'Chung')}
-                                  </span>
-                                  ${task.recurring ? '<span class="task-chip is-recurring">Lặp hàng tuần</span>' : ''}
-                                </div>
-                              </div>
-                              <button type="button" class="icon-btn" data-pl-delete="${escapeHtml(task.id)}" aria-label="Xóa nhiệm vụ ${escapeHtml(task.title)}">
-                                ${getTrashSvg()}
-                              </button>
-                            </div>
-                          `;
-                        })
-                        .join('')
-                    : '<div class="day-empty">Trống</div>'
-                }
-              </div>
-            </article>
           `;
         })
         .join('')}
     </div>
   `;
 
+  // Body below filmstrip
+  let bodyHtml = '';
+  if (state.plannerViewMode === 'day') {
+    const dayBadge = selectedDay.isToday
+      ? '<span class="planner-day-badge is-today">Hôm nay</span>'
+      : selectedDay.isTomorrow
+        ? '<span class="planner-day-badge is-tomorrow">Ngày mai</span>'
+        : '';
+
+    const focusListHtml = selectedStat.dayTasks.length
+      ? `<div class="planner-task-list">
+          ${selectedStat.dayTasks
+            .map((t) => renderPlannerTaskRowHtml(t, selectedDay.dateObj, selectedDay.dateKey))
+            .join('')}
+        </div>`
+      : `<div class="planner-empty-stage">
+          <p class="planner-empty-title">Chưa có nhiệm vụ cho ${selectedDay.label}, ${selectedDay.dateLabel}.</p>
+          <p class="planner-empty-sub">Nhập nhanh ở thanh phía trên hoặc thêm 1 chạm từ gợi ý:</p>
+          <div class="planner-suggestions">
+            ${PLANNER_QUICK_SUGGESTIONS.map((sg) => {
+              const s = sg.subjectId ? getSubjectById(sg.subjectId) : null;
+              return `
+                <button
+                  type="button"
+                  class="planner-suggest-chip"
+                  data-pl-suggest="${escapeHtml(sg.title)}"
+                  data-pl-suggest-subj="${escapeHtml(sg.subjectId || '')}"
+                >
+                  <span class="planner-suggest-dot" style="--chip-color:${s ? s.accent : '#d4d8e0'}" aria-hidden="true"></span>
+                  <span>+ ${escapeHtml(sg.title)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>`;
+
+    const tomorrowHtml = tomorrowTasks.length
+      ? `<div class="planner-tomorrow-list">
+          ${tomorrowTasks
+            .slice(0, 5)
+            .map((t) => {
+              const done = isTaskCompletedOnDate(t, tomorrowObj);
+              const subj = t.subjectId ? getSubjectById(t.subjectId) : null;
+              return `
+                <button
+                  type="button"
+                  class="planner-tomorrow-row ${done ? 'is-done' : ''}"
+                  data-jump-tomorrow="1"
+                >
+                  <span class="planner-tomorrow-left">
+                    <span class="planner-subject-dot" style="--chip-color:${subj ? subj.accent : '#8e95a6'}" aria-hidden="true"></span>
+                    <span class="planner-tomorrow-title">${escapeHtml(t.title)}</span>
+                  </span>
+                  <span class="planner-tomorrow-subj">${escapeHtml(subj ? subj.shortName : 'Chung')}</span>
+                </button>
+              `;
+            })
+            .join('')}
+          ${
+            tomorrowTasks.length > 5
+              ? `<button type="button" class="planner-rail-jump" style="align-self:flex-start;margin-top:6px" data-jump-tomorrow="1">+${tomorrowTasks.length - 5} việc khác →</button>`
+              : ''
+          }
+        </div>`
+      : `<p class="planner-rail-empty">Chưa có lịch cho ngày mai. Bấm “Xem ngày mai” để lên kế hoạch trước.</p>`;
+
+    const habitsHtml = recurringTasks.length
+      ? `<div class="planner-habits-list">
+          ${recurringTasks
+            .map((task) => {
+              const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+              const activeDays = new Set(Array.isArray(task.daysOfWeek) ? task.daysOfWeek : []);
+              return `
+                <div class="planner-habit-row">
+                  <div class="planner-habit-top">
+                    <div class="planner-habit-info">
+                      <div class="planner-habit-title">${escapeHtml(task.title)}</div>
+                      <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'};margin-top:3px">
+                        <span class="planner-subject-dot" aria-hidden="true"></span>
+                        ${escapeHtml(subj ? subj.shortName : 'Chung')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="planner-delete-btn"
+                      data-pl-delete="${escapeHtml(task.id)}"
+                      aria-label="Xóa thói quen ${escapeHtml(task.title)}"
+                    >
+                      ${getTrashSvg()}
+                    </button>
+                  </div>
+                  <div class="planner-habit-days" role="group" aria-label="Chọn ngày lặp lại cho ${escapeHtml(task.title)}">
+                    ${DAY_META.map((m) => {
+                      const on = activeDays.has(m.dow);
+                      return `
+                        <button
+                          type="button"
+                          class="habit-dow-btn ${on ? 'is-active' : ''}"
+                          data-habit-id="${escapeHtml(task.id)}"
+                          data-habit-dow="${m.dow}"
+                          aria-pressed="${on}"
+                        >
+                          ${m.short}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>`
+      : `<p class="planner-rail-empty">Chưa có thói quen lặp lại. Nhấn <strong>Lịch mẫu</strong> hoặc tạo nhiệm vụ chọn “Lặp lại hàng tuần”.</p>`;
+
+    bodyHtml = `
+      <div class="planner-workspace-split">
+        <div class="planner-focus-stage">
+          <div class="planner-focus-head">
+            <div class="planner-focus-title-row">
+              <h3 class="planner-focus-title">${selectedDay.label}, ${selectedDay.dateLabel}</h3>
+              ${dayBadge}
+            </div>
+            <span class="planner-focus-stat">
+              ${selectedStat.doneCount}/${selectedStat.totalCount} hoàn thành
+            </span>
+          </div>
+
+          <form class="planner-quick-bar" id="planner-quick-form">
+            <input
+              type="text"
+              id="planner-quick-input"
+              class="planner-quick-input"
+              placeholder="Thêm nhanh việc cho ${selectedDay.label} (${selectedDay.dateLabel}) rồi nhấn Enter..."
+              maxlength="160"
+              required
+            />
+            <select id="planner-quick-subject" class="planner-quick-select" aria-label="Chọn môn học">
+              <option value="">Chung</option>
+              ${SUBJECTS.map((s) => `<option value="${s.id}">${escapeHtml(s.shortName)}</option>`).join('')}
+            </select>
+            <button
+              type="button"
+              id="planner-quick-recur-btn"
+              class="planner-quick-recur"
+              aria-pressed="${state.plannerQuickRecurring}"
+              title="Bật để lặp lại vào mỗi ${selectedDay.label} hàng tuần"
+            >
+              Lặp hàng tuần
+            </button>
+            <button type="submit" class="planner-quick-submit">Thêm</button>
+          </form>
+
+          ${focusListHtml}
+        </div>
+
+        <aside class="planner-rail" aria-label="Ngày mai và thói quen lặp hàng tuần">
+          <section class="planner-rail-block">
+            <div class="planner-rail-head">
+              <h4 class="planner-rail-label">Ngày mai · ${String(tomorrowObj.getDate()).padStart(2, '0')}/${String(tomorrowObj.getMonth() + 1).padStart(2, '0')}</h4>
+              ${
+                tomorrowWeekIdx >= 0
+                  ? `<button type="button" class="planner-rail-jump" data-jump-tomorrow="1">Xem ngày mai →</button>`
+                  : `<span class="planner-rail-label" style="letter-spacing:0.04em">${tomorrowTasks.length} việc</span>`
+              }
+            </div>
+            ${tomorrowHtml}
+          </section>
+
+          <section class="planner-rail-block">
+            <div class="planner-rail-head">
+              <h4 class="planner-rail-label">Thói quen lặp hàng tuần</h4>
+              <span class="planner-rail-label" style="letter-spacing:0.04em">${recurringTasks.length} mục tiêu</span>
+            </div>
+            ${habitsHtml}
+          </section>
+        </aside>
+      </div>
+    `;
+  } else {
+    // Mode 2 — Linear / Apple Calendar hairline-divided 7-day agenda
+    bodyHtml = `
+      <div class="planner-agenda" role="list" aria-label="Lịch trình cả tuần">
+        ${weekStats
+          .map(({ day, dayTasks, doneCount, totalCount }, idx) => {
+            const cls = ['agenda-day-row'];
+            if (day.isToday) cls.push('is-today');
+            if (idx === selectedIdx) cls.push('is-selected');
+            return `
+              <div class="${cls.join(' ')}" role="listitem">
+                <button
+                  type="button"
+                  class="agenda-day-meta"
+                  data-agenda-select="${idx}"
+                  aria-label="Mở ${day.label} ${day.dateLabel}"
+                >
+                  <span class="agenda-day-name-row">
+                    <span class="agenda-day-name">${day.label}</span>
+                    ${
+                      day.isToday
+                        ? '<span class="planner-day-badge is-today">Nay</span>'
+                        : day.isTomorrow
+                          ? '<span class="planner-day-badge is-tomorrow">Mai</span>'
+                          : ''
+                    }
+                  </span>
+                  <span class="agenda-day-sub">${day.dateLabel} · ${doneCount}/${totalCount}</span>
+                </button>
+
+                <div class="agenda-day-tasks">
+                  ${
+                    dayTasks.length
+                      ? dayTasks
+                          .map((task) => {
+                            const done = isTaskCompletedOnDate(task, day.dateObj);
+                            const subj = task.subjectId ? getSubjectById(task.subjectId) : null;
+                            return `
+                              <div class="agenda-task-inline ${done ? 'is-done' : ''}">
+                                <button
+                                  type="button"
+                                  class="planner-check"
+                                  data-pl-toggle="${escapeHtml(task.id)}"
+                                  data-date-key="${day.dateKey}"
+                                  aria-label="${done ? 'Đánh dấu chưa xong' : 'Đánh dấu hoàn thành'}: ${escapeHtml(task.title)}"
+                                >
+                                  ${done ? getCheckSvg() : ''}
+                                </button>
+                                <span class="agenda-task-text">${escapeHtml(task.title)}</span>
+                                <span class="planner-subject-tag" style="--chip-color:${subj ? subj.accent : '#8e95a6'}">
+                                  <span class="planner-subject-dot" aria-hidden="true"></span>
+                                  ${escapeHtml(subj ? subj.shortName : 'Chung')}
+                                </span>
+                                ${task.recurring ? '<span class="planner-recur-pill">Lặp</span>' : ''}
+                                <button
+                                  type="button"
+                                  class="planner-delete-btn"
+                                  data-pl-delete="${escapeHtml(task.id)}"
+                                  aria-label="Xóa nhiệm vụ ${escapeHtml(task.title)}"
+                                >
+                                  ${getTrashSvg()}
+                                </button>
+                              </div>
+                            `;
+                          })
+                          .join('')
+                      : '<span class="agenda-empty-line">Chưa có nhiệm vụ</span>'
+                  }
+                </div>
+
+                <button
+                  type="button"
+                  class="agenda-add-btn"
+                  data-agenda-add="${idx}"
+                  aria-label="Thêm nhiệm vụ vào ${day.label} ${day.dateLabel}"
+                  title="Thêm nhiệm vụ vào ${day.label}"
+                >
+                  +
+                </button>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  container.innerHTML = filmstripHtml + bodyHtml;
+
+  // Header Events
   document.getElementById('btn-planner-back-home')?.addEventListener('click', () => switchView('home'));
-  document.getElementById('btn-toggle-planner-form')?.addEventListener('click', () => {
-    state.plannerFormOpen = !state.plannerFormOpen;
-    renderPlannerView();
+  document.getElementById('btn-planner-open-dialog')?.addEventListener('click', () => {
+    openPlannerTaskDialog({ dateKey: selectedDay.dateKey });
   });
-
-  container.querySelectorAll('[data-pmode]').forEach((btn) => {
+  document.getElementById('btn-planner-seed-sample')?.addEventListener('click', seedSamplePlannerTasks);
+  headerLeft?.querySelectorAll('[data-pview]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.plannerMode = btn.dataset.pmode;
+      state.plannerViewMode = btn.dataset.pview;
       renderPlannerView();
     });
   });
 
-  container.querySelectorAll('[data-dow]').forEach((btn) => {
+  // Filmstrip Day Selection
+  container.querySelectorAll('[data-strip-day]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const dow = Number(btn.dataset.dow);
-      if (state.plannerRecurringDays.has(dow)) state.plannerRecurringDays.delete(dow);
-      else state.plannerRecurringDays.add(dow);
-      renderPlannerView();
+      selectPlannerDay(Number(btn.dataset.stripDay));
     });
   });
 
-  container.querySelectorAll('[data-mobile-day]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.plannerMobileDayKey = btn.dataset.mobileDay;
-      renderPlannerView();
-    });
+  // Inline Quick-Add Form
+  document.getElementById('planner-quick-recur-btn')?.addEventListener('click', () => {
+    state.plannerQuickRecurring = !state.plannerQuickRecurring;
+    const btn = document.getElementById('planner-quick-recur-btn');
+    if (btn) btn.setAttribute('aria-pressed', String(state.plannerQuickRecurring));
   });
 
-  document.getElementById('planner-add-form')?.addEventListener('submit', (e) => {
+  document.getElementById('planner-quick-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const title = document.getElementById('pl-title')?.value.trim();
-    const subjectId = document.getElementById('pl-subject')?.value || null;
-    const note = document.getElementById('pl-note')?.value.trim() || '';
+    const input = document.getElementById('planner-quick-input');
+    const subjEl = document.getElementById('planner-quick-subject');
+    const title = input?.value.trim();
     if (!title) return;
 
-    if (state.plannerMode === 'recurring') {
-      if (state.plannerRecurringDays.size === 0) {
-        showToast('Hãy chọn ít nhất 1 thứ trong tuần để lặp lại.');
-        return;
-      }
+    if (state.plannerQuickRecurring) {
       addTask(
         createTaskObject({
           title,
-          subjectId,
+          subjectId: subjEl?.value || null,
           recurring: true,
-          daysOfWeek: [...state.plannerRecurringDays],
-          note,
+          daysOfWeek: [selectedDay.dow],
         })
       );
-      showToast('Đã thêm mục tiêu lặp lại hàng tuần.');
+      showToast(`Đã thêm mục tiêu lặp lại mỗi ${selectedDay.label}.`);
     } else {
-      const dateVal = document.getElementById('pl-date')?.value || todayKey;
+      addTask(
+        createTaskObject({
+          title,
+          subjectId: subjEl?.value || null,
+          recurring: false,
+          date: selectedDay.dateKey,
+        })
+      );
+      showToast(`Đã thêm vào ${selectedDay.label}, ${selectedDay.dateLabel}.`);
+    }
+    syncHomePlannerState();
+    renderPlannerView();
+    setTimeout(() => document.getElementById('planner-quick-input')?.focus(), 20);
+  });
+
+  // Empty State Quick-Suggestion Chips
+  container.querySelectorAll('[data-pl-suggest]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const title = btn.dataset.plSuggest;
+      const subjectId = btn.dataset.plSuggestSubj || null;
       addTask(
         createTaskObject({
           title,
           subjectId,
           recurring: false,
-          date: dateVal,
-          note,
+          date: selectedDay.dateKey,
         })
       );
-      state.plannerMobileDayKey = dateVal;
-      showToast('Đã thêm nhiệm vụ vào lịch.');
-    }
-    renderPlannerView();
+      syncHomePlannerState();
+      renderPlannerView();
+      showToast(`Đã thêm “${title}” vào ${selectedDay.label}.`);
+    });
   });
 
+  // Jump to Tomorrow
+  container.querySelectorAll('[data-jump-tomorrow]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (tomorrowWeekIdx >= 0) {
+        selectPlannerDay(tomorrowWeekIdx);
+      } else {
+        state.plannerViewMode = 'week';
+        renderPlannerView();
+      }
+    });
+  });
+
+  // Toggle Recurring Habit Day Chip (1-click updateTask)
+  container.querySelectorAll('[data-habit-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.habitId;
+      const dow = Number(btn.dataset.habitDow);
+      const target = getTasks().find((t) => t.id === id);
+      if (!target) return;
+      const nextSet = new Set(Array.isArray(target.daysOfWeek) ? target.daysOfWeek : []);
+      if (nextSet.has(dow)) {
+        if (nextSet.size <= 1) {
+          showToast('Cần giữ ít nhất 1 thứ lặp lại cho thói quen này.');
+          return;
+        }
+        nextSet.delete(dow);
+      } else {
+        nextSet.add(dow);
+      }
+      updateTask(id, { daysOfWeek: [...nextSet] });
+      syncHomePlannerState();
+      renderPlannerView();
+    });
+  });
+
+  // Agenda Row Select / Quick Add
+  container.querySelectorAll('[data-agenda-select]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.plannerSelectedDayIndex = Number(btn.dataset.agendaSelect);
+      state.plannerViewMode = 'day';
+      renderPlannerView();
+    });
+  });
+
+  container.querySelectorAll('[data-agenda-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.agendaAdd);
+      state.plannerSelectedDayIndex = idx;
+      openPlannerTaskDialog({ dateKey: weekDays[idx].dateKey, mode: 'date' });
+    });
+  });
+
+  // Check-off Task
   container.querySelectorAll('[data-pl-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.plToggle;
@@ -1706,13 +2186,16 @@ function renderPlannerView() {
       if (!target || !dayMatch) return;
       const updated = toggleTaskOnDate(target, dayMatch.dateObj);
       updateTask(id, { completions: updated.completions });
+      syncHomePlannerState();
       renderPlannerView();
     });
   });
 
+  // Delete Task
   container.querySelectorAll('[data-pl-delete]').forEach((btn) => {
     btn.addEventListener('click', () => {
       deleteTask(btn.dataset.plDelete);
+      syncHomePlannerState();
       renderPlannerView();
       showToast('Đã xóa nhiệm vụ.');
     });
@@ -2878,6 +3361,63 @@ function bindEvents() {
     } catch {
       setDialogStatus('aq-bulk-status', 'Cú pháp JSON không hợp lệ. Vui lòng kiểm tra dấu ngoặc/dấu phẩy.', true);
     }
+  });
+
+  // Planner task dialog bindings
+  const plannerDialog = document.getElementById('planner-task-dialog');
+  document.getElementById('planner-dialog-close')?.addEventListener('click', () => plannerDialog?.close());
+  document.getElementById('planner-dialog-cancel')?.addEventListener('click', () => plannerDialog?.close());
+  plannerDialog?.addEventListener('click', (e) => {
+    if (e.target === plannerDialog) plannerDialog.close();
+  });
+  plannerDialog?.querySelectorAll('[data-pd-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.plannerDialogMode = btn.dataset.pdMode;
+      syncPlannerDialogModeUI();
+    });
+  });
+  document.getElementById('planner-dialog-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = document.getElementById('pd-title')?.value.trim();
+    const subjectId = document.getElementById('pd-subject')?.value || null;
+    const note = document.getElementById('pd-note')?.value.trim() || '';
+    if (!title) return;
+
+    if (state.plannerDialogMode === 'recurring') {
+      if (state.plannerDialogRecurringDays.size === 0) {
+        setDialogStatus('pd-status', 'Hãy chọn ít nhất 1 thứ trong tuần để lặp lại.', true);
+        return;
+      }
+      addTask(
+        createTaskObject({
+          title,
+          subjectId,
+          recurring: true,
+          daysOfWeek: [...state.plannerDialogRecurringDays],
+          note,
+        })
+      );
+      showToast('Đã thêm mục tiêu lặp lại hàng tuần.');
+    } else {
+      const dateVal = document.getElementById('pd-date')?.value || formatDateKey(getTodayDate());
+      addTask(
+        createTaskObject({
+          title,
+          subjectId,
+          recurring: false,
+          date: dateVal,
+          note,
+        })
+      );
+      const weekDays = getCurrentWeekDays(new Date());
+      const matchedIdx = weekDays.findIndex((d) => d.dateKey === dateVal);
+      if (matchedIdx >= 0) state.plannerSelectedDayIndex = matchedIdx;
+      showToast('Đã thêm nhiệm vụ vào lịch.');
+    }
+
+    plannerDialog?.close();
+    syncHomePlannerState();
+    renderPlannerView();
   });
 
   // Quiz interactions

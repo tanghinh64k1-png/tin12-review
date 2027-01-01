@@ -178,10 +178,26 @@
         </div>
       </section>
 
-      <!-- WEEKLY PLANNER VIEW -->
+      <!-- WEEKLY PLANNER VIEW — Horological Dark Carbon & Brushed Silver Studio -->
       <section class="view" id="view-planner" aria-label="Lịch tuần và nhiệm vụ">
-        <div class="container planner-shell" id="planner-content">
-          <!-- Rendered dynamically -->
+        <div class="container planner-shell">
+          <div class="planner-split-header">
+            <div class="planner-header-left" id="planner-header-left">
+              <!-- Rendered dynamically -->
+            </div>
+            <div class="planner-dial-stage" id="planner-dial-stage">
+              <canvas
+                id="planner-dial-canvas"
+                aria-label="Vòng xoay cơ khí 7 ngày từ Thứ 2 đến Chủ nhật"
+              ></canvas>
+              <div class="planner-dial-readout" id="planner-dial-readout" aria-live="polite">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+          </div>
+          <div id="planner-content">
+            <!-- Rendered dynamically -->
+          </div>
         </div>
       </section>
 
@@ -454,6 +470,78 @@
           <button class="btn-primary" type="button" id="aq-bulk-import-btn">Nhập câu hỏi</button>
         </div>
       </div>
+    </dialog>
+
+    <!-- Planner Task Creation Dialog -->
+    <dialog class="app-dialog app-dialog-wide planner-dialog" id="planner-task-dialog" aria-labelledby="planner-dialog-title">
+      <div class="dialog-head">
+        <div>
+          <span class="section-kicker">LỊCH TUẦN · MỤC TIÊU HỌC</span>
+          <h3 class="app-dialog-title" id="planner-dialog-title">Thêm nhiệm vụ mới</h3>
+        </div>
+        <button class="dialog-close-btn" id="planner-dialog-close" type="button" aria-label="Đóng">×</button>
+      </div>
+
+      <form id="planner-dialog-form" class="studio-form">
+        <div class="planner-dialog-mode-row">
+          <span class="control-label" style="margin:0">Kiểu lịch</span>
+          <div class="mode-switch" role="group" aria-label="Chọn kiểu lịch">
+            <button type="button" class="mode-btn is-active" data-pd-mode="date">Ngày cụ thể</button>
+            <button type="button" class="mode-btn" data-pd-mode="recurring">Lặp lại hàng tuần</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Nội dung nhiệm vụ</span>
+          <input
+            type="text"
+            id="pd-title"
+            class="studio-input"
+            placeholder="Ví dụ: Làm 20 câu Tin học Bài 9"
+            maxlength="160"
+            required
+          />
+        </label>
+
+        <div class="form-row-2">
+          <label class="field">
+            <span>Môn học</span>
+            <select id="pd-subject" class="studio-input"></select>
+          </label>
+
+          <label class="field">
+            <span>Ghi chú (tùy chọn)</span>
+            <input
+              type="text"
+              id="pd-note"
+              class="studio-input"
+              placeholder="Vd: 30 phút buổi tối"
+              maxlength="180"
+            />
+          </label>
+        </div>
+
+        <div id="pd-date-wrap">
+          <label class="field" style="max-width:240px">
+            <span>Chọn ngày</span>
+            <input type="date" id="pd-date" class="studio-input" required />
+          </label>
+        </div>
+
+        <div id="pd-recurring-wrap" hidden>
+          <div class="field">
+            <span>Chọn các thứ lặp lại hàng tuần (tự làm mới mỗi Thứ 2)</span>
+            <div class="dow-picker" id="pd-dow-picker" role="group" aria-label="Chọn thứ trong tuần"></div>
+          </div>
+        </div>
+
+        <p class="dialog-status" id="pd-status" role="status" hidden></p>
+
+        <div class="app-dialog-actions">
+          <button class="btn-secondary" id="planner-dialog-cancel" type="button">Hủy</button>
+          <button class="planner-btn-metallic" type="submit">Lưu nhiệm vụ</button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Image Lightbox -->
