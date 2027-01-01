@@ -5702,19 +5702,6 @@ body {
     position: relative;
   }
 
-  /* Right-edge swipe cue fade */
-  .shelf-unit::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 28px;
-    width: 34px;
-    background: linear-gradient(90deg, transparent 0%, var(--wall) 95%);
-    pointer-events: none;
-    z-index: 5;
-  }
-
   .shelf-labels {
     display: none;
   }
@@ -5727,7 +5714,7 @@ body {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 14px;
-    padding: 8px 34px 0 16px;
+    padding: 8px 16px 4px 16px;
     margin-inline: -16px;
   }
 
@@ -5751,24 +5738,55 @@ body {
     max-width: 128px;
   }
 
-  /* Keep the full metallic shelf plank right under both swiping rows */
+  /* Hide sibling plank (which renders below captions) and render continuous ledge directly under books */
   .shelf-plank {
-    display: block;
-    margin-inline: -16px;
-    width: calc(100% + 32px);
-    height: 10px;
-  }
-
-  .shelf-book-ledge {
     display: none;
   }
 
-  /* Clean inline caption beneath each book on mobile */
+  .shelf-book-ledge {
+    display: block;
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    width: calc(100% + 14px);
+    height: 10px;
+    margin: 0 -7px;
+    border-radius: 0;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.04) 0px,
+        rgba(255, 255, 255, 0.04) 1px,
+        rgba(0, 0, 0, 0.04) 1px,
+        rgba(0, 0, 0, 0.04) 2px
+      ),
+      linear-gradient(180deg, #eceef2 0%, #c8cdd6 22%, #8e95a5 60%, #3d424e 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+      0 8px 16px -6px rgba(0, 0, 0, 0.9);
+  }
+
+  .shelf-book-slot:first-child .shelf-book-ledge {
+    width: calc(100% + 23px);
+    margin-left: -16px;
+    margin-right: -7px;
+  }
+
+  .shelf-book-slot:last-child .shelf-book-ledge {
+    width: calc(100% + 23px);
+    margin-left: -7px;
+    margin-right: -16px;
+  }
+
+  /* Clean inline caption strictly BELOW the metallic shelf ledge on mobile */
   .shelf-book-slot-caption {
     display: flex !important;
     flex-direction: column;
     align-items: center;
-    margin-top: 12px;
+    position: relative;
+    z-index: 2;
+    margin-top: 10px;
     text-align: center;
     max-width: 100%;
   }
