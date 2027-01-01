@@ -198,7 +198,7 @@
                 type="text"
                 id="planner-smart-input"
                 class="planner-smart-input"
-                placeholder='Nhập tự nhiên: "Thứ 2 4h30 học thêm toán hàng tuần, thứ 7 7h nộp bài văn trên lớp"...'
+                placeholder="Gõ: T2 4h30 học toán hàng tuần, T7 7h nộp văn..."
                 autocomplete="off"
               />
               <button type="submit" id="planner-smart-submit" class="planner-smart-submit">
@@ -255,6 +255,15 @@
 
               <div class="quiz-nav-bar">
                 <button class="btn-secondary" id="btn-prev-q" type="button">Câu trước</button>
+                <button
+                  class="btn-palette-toggle"
+                  id="btn-mobile-palette"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="quiz-palette"
+                >
+                  Bảng câu
+                </button>
                 <div class="shortcut-hint" aria-hidden="true">
                   <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn, <kbd>Enter</kbd> / <kbd>←</kbd> <kbd>→</kbd> chuyển câu
                 </div>
@@ -262,7 +271,7 @@
               </div>
             </div>
 
-            <aside class="quiz-palette" aria-label="Danh sách câu hỏi">
+            <aside class="quiz-palette" id="quiz-palette" aria-label="Danh sách câu hỏi">
               <div class="palette-head">
                 <strong>Bảng câu hỏi</strong>
                 <span id="palette-progress-text">0/0</span>

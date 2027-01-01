@@ -2316,6 +2316,14 @@ function renderPlannerView() {
       showToast('Đã xóa nhiệm vụ.');
     });
   });
+
+  // Auto-center active day tab on mobile horizontal filmstrip
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    requestAnimationFrame(() => {
+      const activeDay = container.querySelector('.filmstrip-day.is-selected');
+      activeDay?.scrollIntoView?.({ behavior: 'auto', inline: 'center', block: 'nearest' });
+    });
+  }
 }
 
 // ===== START SESSIONS =====
@@ -2396,6 +2404,10 @@ function updateProgressBar() {
   const topCounter = document.getElementById('quiz-topbar-counter');
   if (topCounter) {
     topCounter.textContent = `${s.currentIndex + 1} / ${s.items.length}`;
+  }
+  const mobPalBtn = document.getElementById('btn-mobile-palette');
+  if (mobPalBtn) {
+    mobPalBtn.textContent = `Bảng câu (${s.currentIndex + 1}/${s.items.length})`;
   }
 }
 
@@ -3826,12 +3838,26 @@ function renderSmartSchedulePreview() {
     if (e.target.closest('#btn-check-tf')) handleTfCheck();
   });
 
+  document.getElementById('btn-mobile-palette')?.addEventListener('click', () => {
+    const pal = document.getElementById('quiz-palette');
+    const btn = document.getElementById('btn-mobile-palette');
+    if (!pal || !btn) return;
+    const isOpen = pal.classList.toggle('is-open');
+    btn.setAttribute('aria-expanded', String(isOpen));
+  });
+
   document.getElementById('palette-grid')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-idx]');
     if (!btn || !state.session) return;
     state.session.currentIndex = parseInt(btn.dataset.idx, 10);
     renderCurrentQuestion(false);
     renderPalette();
+    const pal = document.getElementById('quiz-palette');
+    const toggleBtn = document.getElementById('btn-mobile-palette');
+    if (pal?.classList.contains('is-open')) {
+      pal.classList.remove('is-open');
+      toggleBtn?.setAttribute('aria-expanded', 'false');
+    }
   });
 
   document.getElementById('btn-prev-q')?.addEventListener('click', () => {
