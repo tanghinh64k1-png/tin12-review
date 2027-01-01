@@ -8,7 +8,7 @@ let lenisInstance = null;
 let scrollHandler = null;
 let tickerBound = false;
 let magneticBound = false;
-let chapterThemeTriggers = [];
+let bookTiltBound = false;
 
 export function isReducedMotion() {
   return (
@@ -26,10 +26,10 @@ export function initSmoothScroll(onScroll) {
   if (lenisInstance) return lenisInstance;
 
   lenisInstance = new Lenis({
-    duration: 1.0,
+    duration: 0.95,
     easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
     smoothWheel: true,
-    touchMultiplier: 1.35,
+    touchMultiplier: 1.3,
   });
 
   lenisInstance.on('scroll', (e) => {
@@ -60,7 +60,7 @@ export function scrollToSelector(selector) {
   const el = document.querySelector(selector);
   if (!el) return;
   if (lenisInstance) {
-    lenisInstance.scrollTo(el, { offset: -64, duration: 0.85 });
+    lenisInstance.scrollTo(el, { offset: -64, duration: 0.75 });
   } else {
     el.scrollIntoView({
       behavior: isReducedMotion() ? 'auto' : 'smooth',
@@ -73,57 +73,8 @@ export function refreshScrollTrigger() {
   ScrollTrigger.refresh();
 }
 
-function cleanupChapterThemeSync() {
-  if (chapterThemeTriggers.length) {
-    chapterThemeTriggers.forEach((st) => st.kill());
-    chapterThemeTriggers = [];
-  }
-}
-
-/**
- * Syncs the fixed top navbar tint with the active Shopify Editions chapter background
- * as the user scrolls Cobalt (#0824A8) -> Violet (#64079F) -> Emerald (#065F46) -> Midnight (#060919).
- */
-export function initChapterThemeSync(
-  sectionSelector = '.editions-chapter[data-theme-bg]',
-  onThemeChange
-) {
-  cleanupChapterThemeSync();
-
-  const sections = gsap.utils.toArray(sectionSelector);
-  if (!sections.length) return () => {};
-
-  let lastKey = '';
-  const emit = (el) => {
-    if (!el || typeof onThemeChange !== 'function') return;
-    const bgHex = el.dataset.themeBg || '#0824A8';
-    const chapterId = el.dataset.chapter || el.id || '';
-    const key = `${bgHex}::${chapterId}`;
-    if (key === lastKey) return;
-    lastKey = key;
-    onThemeChange(bgHex, chapterId);
-  };
-
-  sections.forEach((sectionEl) => {
-    const st = ScrollTrigger.create({
-      trigger: sectionEl,
-      start: 'top 80px',
-      end: 'bottom 80px',
-      onEnter: () => emit(sectionEl),
-      onEnterBack: () => emit(sectionEl),
-    });
-    chapterThemeTriggers.push(st);
-  });
-
-  // Immediately emit matching chapter on mount / return to home
-  const active =
-    sections.find((el) => {
-      const r = el.getBoundingClientRect();
-      return r.top <= 96 && r.bottom >= 96;
-    }) || sections[0];
-  emit(active);
-
-  return cleanupChapterThemeSync;
+export function initChapterThemeSync() {
+  return () => {};
 }
 
 export function animateViewSwap(viewEl) {
@@ -132,7 +83,7 @@ export function animateViewSwap(viewEl) {
   gsap.fromTo(
     viewEl,
     { y: 10 },
-    { y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform' }
+    { y: 0, duration: 0.26, ease: 'power2.out', clearProps: 'transform' }
   );
 }
 
@@ -144,6 +95,93 @@ export function animateQuestionCard(el) {
     { y: 8 },
     { y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'transform' }
   );
+}
+
+export function animateShelfEntrance(rootEl = document) {
+  if (isReducedMotion()) return;
+  const books = rootEl.querySelectorAll('.shelf-book-slot');
+  if (!books.length) return;
+  gsap.killTweensOf(books);
+  gsap.fromTo(
+    books,
+    { y: 14, opacity: 0.01 },
+    {
+      y: 0,
+      opacity: 1,
+      duration: 0.42,
+      stagger: 0.032,
+      ease: 'power2.out',
+      clearProps: 'transform,opacity',
+    }
+  );
+}
+
+/**
+ * Binds smooth 3D perspective tilt + metallic specular sheen sweep on physical shelf books.
+ * Delegated once to document so re-renders stay leak-free.
+ */
+export function bindBookTilt() {
+  if (bookTiltBound) return;
+  const isFinePointer =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: fine)').matches;
+  if (!isFinePointer || isReducedMotion()) return;
+  bookTiltBound = true;
+
+  let activeBook = null;
+
+  const resetBook = (book) => {
+    if (!book) return;
+    book.style.setProperty('--rx', '0deg');
+    book.style.setProperty('--ry', '0deg');
+    book.style.setProperty('--gx', '50%');
+    book.style.setProperty('--gy', '20%');
+    book.classList.remove('is-tilting');
+  };
+
+  document.addEventListener('pointermove', (e) => {
+    const book = e.target.closest('.shelf-book');
+    if (!book) {
+      if (activeBook) {
+        resetBook(activeBook);
+        activeBook = null;
+      }
+      return;
+    }
+
+    if (activeBook && activeBook !== book) {
+      resetBook(activeBook);
+    }
+    activeBook = book;
+
+    const rect = book.getBoundingClientRect();
+    const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
+
+    const rotateY = (nx - 0.5) * 14;
+    const rotateX = (0.5 - ny) * 8;
+
+    book.classList.add('is-tilting');
+    book.style.setProperty('--ry', `${rotateY.toFixed(2)}deg`);
+    book.style.setProperty('--rx', `${rotateX.toFixed(2)}deg`);
+    book.style.setProperty('--gx', `${(nx * 100).toFixed(1)}%`);
+    book.style.setProperty('--gy', `${(ny * 100).toFixed(1)}%`);
+  });
+
+  document.addEventListener('pointerleave', () => {
+    if (activeBook) {
+      resetBook(activeBook);
+      activeBook = null;
+    }
+  });
+
+  document.addEventListener('pointerout', (e) => {
+    const book = e.target.closest('.shelf-book');
+    if (!book || book.contains(e.relatedTarget)) return;
+    resetBook(book);
+    if (activeBook === book) activeBook = null;
+  });
 }
 
 export function bindMagneticButtons() {

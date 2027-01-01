@@ -3,43 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mthong Study — HKI ’26 · 9 Môn Lớp 12 &amp; Lịch Tuần</title>
+    <title>Mthong Study · Lớp 12 — Kệ sách giáo khoa &amp; Lịch tuần</title>
     <meta
       name="description"
-      content="Mthong Study — Không gian học tập lớp 12 với 9 môn học (Tin học 289 câu thật cùng Toán, Lý, Hóa, Sinh, Văn, Sử, Anh, GDQP-AN) và lịch tuần lặp lại hàng tuần."
+      content="Mthong Study — Kệ sách giáo khoa lớp 12 với 9 môn học (Tin học 289 câu thật cùng Toán, Lý, Hóa, Sinh, Văn, Sử, Anh, GDQP-AN) và sổ tay lịch tuần lặp lại."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
   </head>
   <body class="is-home">
-    <!-- Minimal 2-Sided Top Navbar (empty center, smoothly matches active chapter bg) -->
+    <!-- Minimal 2-Sided Top Navbar (64px, empty center) -->
     <header class="site-header" id="site-header">
       <div class="header-inner">
         <button class="brand" data-nav="home" type="button" aria-label="Mthong Study — Về trang chủ">
           <svg class="brand-emblem" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="9.5" y="9.5" width="5" height="5" fill="#FFFFFF" />
-            <line x1="12" y1="2" x2="12" y2="7" stroke="#FFFFFF" stroke-width="1.5" />
-            <line x1="12" y1="17" x2="12" y2="22" stroke="#FFFFFF" stroke-width="1.5" />
-            <line x1="2" y1="12" x2="7" y2="12" stroke="#FFFFFF" stroke-width="1.5" />
-            <line x1="17" y1="12" x2="22" y2="12" stroke="#FFFFFF" stroke-width="1.5" />
-            <line x1="4.9" y1="4.9" x2="8.4" y2="8.4" stroke="#FFFFFF" stroke-width="1.25" opacity="0.7" />
-            <line x1="15.6" y1="15.6" x2="19.1" y2="19.1" stroke="#FFFFFF" stroke-width="1.25" opacity="0.7" />
-            <line x1="19.1" y1="4.9" x2="15.6" y2="8.4" stroke="#FFFFFF" stroke-width="1.25" opacity="0.7" />
-            <line x1="8.4" y1="15.6" x2="4.9" y2="19.1" stroke="#FFFFFF" stroke-width="1.25" opacity="0.7" />
+            <rect x="2.5" y="2.5" width="19" height="19" rx="5" stroke="url(#metalEmblem)" stroke-width="1.4" />
+            <path d="M7.5 16.5V7.5L12 12.6L16.5 7.5V16.5" stroke="url(#metalEmblem)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <defs>
+              <linearGradient id="metalEmblem" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FFFFFF" />
+                <stop offset="0.55" stop-color="#CBD0DA" />
+                <stop offset="1" stop-color="#7B8291" />
+              </linearGradient>
+            </defs>
           </svg>
-          <span class="brand-stack">
-            <span class="brand-name">Mthong Study</span>
-            <span class="brand-edition">HKI ’26</span>
+          <span class="brand-wordmark">
+            <span class="brand-name">MTHONG STUDY</span>
+            <span class="brand-sep" aria-hidden="true">·</span>
+            <span class="brand-edition">LỚP 12</span>
           </span>
         </button>
 
         <div class="header-actions">
-          <button class="btn-nav-cta magnetic" id="btn-nav-enter" type="button">
-            Vào học ngay
+          <button class="btn-nav-cta magnetic" id="btn-nav-planner" type="button">
+            Lịch tuần
           </button>
           <button
             class="btn-menu-toggle"
@@ -67,7 +68,7 @@
       hidden
     >
       <div class="drawer-head">
-        <span class="drawer-kicker">MTHONG STUDY · HKI ’26</span>
+        <span class="drawer-kicker">MTHONG STUDY · LỚP 12</span>
         <button class="drawer-close" id="btn-menu-close" type="button" aria-label="Đóng menu">×</button>
       </div>
 
@@ -113,179 +114,54 @@
 
     <!-- Main Dynamic Views -->
     <main id="app-main">
-      <!-- HOME VIEW — Shopify Editions (fall2026) Multi-Chapter Editorial Architecture -->
-      <section class="view is-active" id="view-home" aria-label="Trang chủ Mthong Study">
-        <!-- HERO (Cobalt Blue #0824A8) -->
-        <div class="editions-chapter editions-hero" id="chapter-hero" data-theme-bg="#0824A8">
-          <div class="editions-container">
-            <h1 class="editions-wordmark">Mthong Study</h1>
-
-            <div class="editions-hero-meta">
-              <p class="editions-tagline" id="hero-tagline">
-                Chín môn lớp 12 · Lịch tuần lặp lại · 385 câu hỏi
-              </p>
-            </div>
-
-            <div class="constellation-frame">
-              <div
-                class="constellation-stage"
-                id="constellation-stage"
-                role="region"
-                aria-label="Bản đồ tương tác 9 môn học và lịch tuần"
-              >
-                <!-- WebGL canvas + 10 accessible starburst node buttons mounted here -->
-              </div>
-              <div class="constellation-bar">
-                <span class="constellation-hint">Chọn một ngôi sao để mở không gian môn học hoặc lịch tuần</span>
-                <span class="constellation-count" id="constellation-count">10 cụm · Tương tác trực tiếp</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- CHAPTER 1 — Cobalt Blue (#0824A8) — Tin học -->
-        <section class="editions-chapter chapter-cobalt" id="chapter-tin-hoc" data-theme-bg="#0824A8" aria-labelledby="heading-tin-hoc">
-          <div class="editions-container">
-            <div class="chapter-opener">
-              <div class="chapter-opener-copy">
-                <span class="chapter-index">01 · NGÂN HÀNG ĐẦY ĐỦ</span>
-                <h2 class="chapter-heading" id="heading-tin-hoc">Tin học</h2>
-              </div>
-              <div class="chapter-burst-wrap" aria-hidden="true">
-                <canvas class="chapter-burst-canvas" id="burst-tin-hoc" data-burst-color="#38bdf8"></canvas>
-              </div>
-            </div>
-
-            <div class="editions-frame tin-frame">
-              <div class="tin-frame-copy">
-                <p class="frame-lead">
-                  Trọn bộ đề ôn tập học kỳ I bám sát sách giáo khoa mới — từ Trí tuệ nhân tạo, mạng máy tính đến HTML &amp; CSS, hỗ trợ đầy đủ thang điểm Đúng/Sai THPT 2025.
+      <!-- HOME VIEW — Apple Pro Dark Carbon & Brushed Silver 2-Shelf Wall Gallery -->
+      <section class="view is-active" id="view-home" aria-label="Kệ sách giáo khoa Mthong Study">
+        <div class="gallery-wall">
+          <div class="gallery-container">
+            <header class="gallery-header">
+              <div class="gallery-title-group">
+                <h1 class="gallery-title">Mthong Study</h1>
+                <p class="gallery-subtitle" id="hero-tagline">
+                  Chọn sách giáo khoa trên kệ để vào ôn tập
                 </p>
+              </div>
+              <div class="gallery-meta-pill" id="gallery-meta-pill">9 SGK · 385 câu · Lịch tuần</div>
+            </header>
 
-                <div class="frame-stats-line" id="tin-stats-line">
-                  <span>10 bài học</span>
-                  <span aria-hidden="true">·</span>
-                  <span>289 câu thật</span>
-                  <span aria-hidden="true">·</span>
-                  <span>MCQ &amp; Đúng/Sai</span>
+            <!-- 2 Horizontal Brushed-Silver Metallic Shelves (5 items each = 10 covers) -->
+            <div class="sgk-gallery" id="sgk-gallery" role="region" aria-label="Kệ sách giáo khoa lớp 12">
+              <div class="shelf-unit" id="shelf-unit-1" aria-label="Kệ trên: 5 môn Khoa học & Tin học">
+                <div class="shelf-books" id="shelf-row-1">
+                  <!-- Rendered dynamically: Tin học, Toán học, Vật lí, Hóa học, Sinh học -->
                 </div>
+                <div class="shelf-plank" aria-hidden="true"></div>
+              </div>
 
-                <div class="frame-cta-row">
-                  <button class="pill-mono pill-navy magnetic" id="btn-tin-practice-all" type="button">
-                    Luyện ngay 289 câu
-                  </button>
-                  <button class="pill-mono pill-outline-light" id="btn-tin-mock-exam" type="button">
-                    Thi thử tổng hợp
-                  </button>
+              <div class="shelf-unit" id="shelf-unit-2" aria-label="Kệ dưới: 4 môn & Sổ tay Lịch tuần">
+                <div class="shelf-books" id="shelf-row-2">
+                  <!-- Rendered dynamically: Ngữ văn, Lịch sử, Tiếng Anh, GDQP-AN, Sổ tay Lịch tuần -->
                 </div>
-
-                <div class="tin-secondary-link">
-                  <button class="underlined-link" id="btn-tin-open-ws" type="button">
-                    Mở không gian ghép đề Tin học →
-                  </button>
-                </div>
-              </div>
-
-              <div class="white-showcase tin-showcase" aria-label="Danh sách 10 bài học Tin học">
-                <div class="white-showcase-head">
-                  <div>
-                    <span class="ws-eyebrow">Tin học 12 · HKI</span>
-                    <h3>10 bài học có sẵn</h3>
-                  </div>
-                  <span class="ws-badge" id="tin-showcase-badge">289 câu</span>
-                </div>
-                <div class="tin-lesson-list" id="home-tin-lessons">
-                  <!-- Rendered dynamically: Bài 1 -> Bài 13 -->
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- CHAPTER 2 — Royal Violet (#64079F) — 8 Môn lớp 12 -->
-        <section class="editions-chapter chapter-violet" id="chapter-subjects" data-theme-bg="#64079F" aria-labelledby="heading-subjects">
-          <div class="editions-container">
-            <div class="chapter-opener">
-              <div class="chapter-opener-copy">
-                <span class="chapter-index">02 · CHƯƠNG TRÌNH LỚP 12</span>
-                <h2 class="chapter-heading" id="heading-subjects">8 Môn lớp 12</h2>
-              </div>
-              <div class="chapter-burst-wrap" aria-hidden="true">
-                <canvas class="chapter-burst-canvas" id="burst-subjects" data-burst-color="#e879f9"></canvas>
+                <div class="shelf-plank" aria-hidden="true"></div>
               </div>
             </div>
 
-            <!-- 2-Column Visual Editorial Cards for Core Subjects -->
-            <div class="violet-core-grid" id="home-core-subjects">
-              <!-- Rendered dynamically: Toán học, Vật lí, Hóa học, Tiếng Anh -->
-            </div>
+            <!-- Compact Brushed-Graphite Today & Tomorrow Card -->
+            <section class="home-today-card" id="home-today-card" aria-label="Việc hôm nay và ngày mai">
+              <!-- Rendered dynamically -->
+            </section>
 
-            <!-- Hairline-Divided Text Rows for Remaining 4 Subjects -->
-            <div class="hairline-list-head">
-              <span class="chapter-index">CÁC MÔN KHÁC TRONG TỔ HỢP</span>
-              <button class="underlined-link" id="btn-violet-all-subjects" type="button">
-                Xem tất cả 9 môn →
-              </button>
-            </div>
-            <div class="hairline-rows" id="home-more-subjects" role="list">
-              <!-- Rendered dynamically: Sinh học, Ngữ văn, Lịch sử, GDQP-AN -->
-            </div>
-          </div>
-        </section>
-
-        <!-- CHAPTER 3 — Deep Emerald (#065F46) — Lịch tuần -->
-        <section class="editions-chapter chapter-emerald" id="chapter-planner" data-theme-bg="#065F46" aria-labelledby="heading-planner">
-          <div class="editions-container">
-            <div class="chapter-opener">
-              <div class="chapter-opener-copy">
-                <span class="chapter-index">03 · NHỊP HỌC LẶP LẠI</span>
-                <h2 class="chapter-heading" id="heading-planner">Lịch tuần</h2>
+            <!-- Minimal Studio Footer Strip -->
+            <footer class="gallery-footer">
+              <span>Mthong Study · Lớp 12 HKI</span>
+              <div class="gallery-footer-links">
+                <button type="button" class="footer-link-btn" data-nav="subjects">9 Môn học</button>
+                <button type="button" class="footer-link-btn" data-nav="mistakes">Ôn câu sai</button>
+                <button type="button" class="footer-link-btn" data-nav="history">Lịch sử</button>
+                <button type="button" class="footer-link-btn" id="btn-footer-backup">Sao lưu JSON</button>
               </div>
-              <div class="chapter-burst-wrap" aria-hidden="true">
-                <canvas class="chapter-burst-canvas" id="burst-planner" data-burst-color="#6ee7b7"></canvas>
-              </div>
-            </div>
-
-            <div class="editions-frame planner-frame">
-              <div class="planner-frame-copy">
-                <p class="frame-lead">
-                  Theo dõi nhiệm vụ từng ngày từ Thứ 2 đến Chủ nhật. Các mục tiêu lặp lại hàng tuần tự động làm mới vào đầu tuần mới mà bạn không cần nhập lại.
-                </p>
-                <div class="planner-mini-stats" id="home-planner-stats">
-                  <!-- Rendered dynamically -->
-                </div>
-                <div class="frame-cta-row">
-                  <button class="pill-mono pill-forest magnetic" id="btn-chapter-open-planner" type="button">
-                    Mở lịch cả tuần
-                  </button>
-                </div>
-              </div>
-
-              <div class="white-showcase home-today-widget" id="home-today-card">
-                <!-- Rendered dynamically: Crisp #FFFFFF rounded-20px live Today & Tomorrow widget -->
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- CHAPTER 4 — Deep Midnight (#060919) — Ôn tập & Sao lưu -->
-        <section class="editions-chapter chapter-midnight" id="chapter-tools" data-theme-bg="#060919" aria-labelledby="heading-tools">
-          <div class="editions-container">
-            <div class="midnight-head">
-              <span class="chapter-index">04 · CÔNG CỤ &amp; DỮ LIỆU</span>
-              <h2 class="chapter-heading chapter-heading-sm" id="heading-tools">Ôn tập &amp; Sao lưu</h2>
-            </div>
-
-            <div class="hairline-rows hairline-rows-midnight" id="home-tools-rows" role="list">
-              <!-- Rendered dynamically: Ôn câu sai, Lịch sử điểm, Sao lưu / Khôi phục .json -->
-            </div>
-
-            <footer class="editions-footer">
-              <span>Mthong Study · HKI ’26 · 9 Môn Lớp 12 &amp; Lịch Tuần</span>
-              <span>Lưu cục bộ trên trình duyệt — xuất &amp; nhập .json bất cứ lúc nào</span>
             </footer>
           </div>
-        </section>
+        </div>
       </section>
 
       <!-- 9 SUBJECTS HUB VIEW -->
@@ -394,6 +270,9 @@
         </div>
       </section>
     </main>
+
+    <!-- Hidden file input for custom textbook cover upload -->
+    <input type="file" id="input-custom-cover" accept="image/*" hidden />
 
     <!-- Native Accessible Confirmation Dialog -->
     <dialog class="app-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">

@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 412 576" width="412" height="576" role="img" aria-label="Lịch Tuần · Lớp 12">
+  <defs>
+    <!-- Apple Pro brushed titanium/silver base -->
+    <linearGradient id="metalBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2f4f7"/>
+      <stop offset="18%" stop-color="#d7dce2"/>
+      <stop offset="38%" stop-color="#eef1f5"/>
+      <stop offset="56%" stop-color="#b8c0ca"/>
+      <stop offset="76%" stop-color="#e3e7ec"/>
+      <stop offset="92%" stop-color="#a8b1bc"/>
+      <stop offset="100%" stop-color="#cfd5dd"/>
+    </linearGradient>
+
+    <!-- Anodized top band metallic sweep -->
+    <linearGradient id="topSweep" x1="0%" y1="0%" x2="100%" y2="12%">
+      <stop offset="0%" stop-color="#1e242c"/>
+      <stop offset="36%" stop-color="#353f4d"/>
+      <stop offset="68%" stop-color="#1b2129"/>
+      <stop offset="100%" stop-color="#2c3542"/>
+    </linearGradient>
+
+    <!-- Subtle diagonal specular highlight -->
+    <linearGradient id="specular" x1="10%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="32%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="52%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="68%" stop-color="#ffffff" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.16"/>
+    </linearGradient>
+
+    <!-- Fine horizontal brushed aluminum grain -->
+    <pattern id="brushGrain" width="412" height="6" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0.5" x2="412" y2="0.5" stroke="#ffffff" stroke-opacity="0.16" stroke-width="0.6"/>
+      <line x1="0" y1="2.2" x2="412" y2="2.2" stroke="#1e293b" stroke-opacity="0.05" stroke-width="0.5"/>
+      <line x1="0" y1="3.8" x2="412" y2="3.8" stroke="#ffffff" stroke-opacity="0.11" stroke-width="0.5"/>
+      <line x1="0" y1="5.3" x2="412" y2="5.3" stroke="#0f172a" stroke-opacity="0.045" stroke-width="0.6"/>
+    </pattern>
+
+    <!-- Recessed metallic glass panel for 7-day grid -->
+    <linearGradient id="panelBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#141920" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#222a35" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <!-- Soft rim edge for book spine feel -->
+    <linearGradient id="spineShade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.30"/>
+      <stop offset="3.5%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="6%" stop-color="#0f172a" stop-opacity="0.06"/>
+      <stop offset="10%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="97%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Accent badge gradient -->
+    <linearGradient id="badgeMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="48%" stop-color="#dce2ea"/>
+      <stop offset="100%" stop-color="#9ca6b4"/>
+    </linearGradient>
+    <linearGradient id="footerMetal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1b2129"/>
+      <stop offset="50%" stop-color="#2c3440"/>
+      <stop offset="100%" stop-color="#171c23"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Main cover canvas -->
+  <rect width="412" height="576" fill="url(#metalBase)"/>
+  <rect width="412" height="576" fill="url(#brushGrain)"/>
+
+  <!-- Upper dark anodized titanium header echoing textbook proportion -->
+  <path d="M0 0 H412 V202 Q206 234 0 202 Z" fill="url(#topSweep)"/>
+  <path d="M0 202 Q206 234 412 202" fill="none" stroke="#e2e8f0" stroke-opacity="0.55" stroke-width="1.5"/>
+
+  <!-- Subtle radial sheen inside header -->
+  <ellipse cx="90" cy="40" rx="220" ry="120" fill="#ffffff" opacity="0.07"/>
+
+  <!-- Top left small monogram icon (Apple Pro precision mark) -->
+  <g transform="translate(30, 28)">
+    <rect x="0" y="0" width="44" height="44" rx="10" fill="url(#badgeMetal)" fill-opacity="0.14" stroke="#e2e8f0" stroke-opacity="0.45" stroke-width="1.2"/>
+    <line x1="12" y1="16" x2="32" y2="16" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="15" cy="24" r="2" fill="#2dd4bf"/>
+    <circle cx="22" cy="24" r="2" fill="#e2e8f0"/>
+    <circle cx="29" cy="24" r="2" fill="#e2e8f0" opacity="0.65"/>
+    <circle cx="15" cy="31" r="2" fill="#e2e8f0" opacity="0.65"/>
+    <circle cx="22" cy="31" r="2" fill="#e2e8f0" opacity="0.65"/>
+    <circle cx="29" cy="31" r="2" fill="#f59e0b"/>
+  </g>
+
+  <!-- Header subtitle metadata -->
+  <text x="90" y="45" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" letter-spacing="1.6" fill="#cbd5e1">THỜI KHOÁ BIỂU &amp; NHẮC LỊCH</text>
+  <text x="90" y="63" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="500" letter-spacing="0.4" fill="#94a3b8">Phiên bản Brushed Titanium · 7 ngày</text>
+
+  <!-- Main Title -->
+  <text x="30" y="138" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="45" font-weight="800" letter-spacing="-1.2" fill="#f8fafc">LỊCH TUẦN</text>
+
+  <!-- Class 12 precision metallic circle badge (echoes textbook "12" badge) -->
+  <g transform="translate(328, 126)">
+    <circle cx="0" cy="0" r="39" fill="#0f172a" fill-opacity="0.45"/>
+    <circle cx="0" cy="-2" r="36" fill="url(#badgeMetal)"/>
+    <circle cx="0" cy="-2" r="31.5" fill="none" stroke="#64748b" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="0" y="10" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="33" font-weight="800" letter-spacing="-1" fill="#111827">12</text>
+  </g>
+
+  <text x="32" y="170" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="600" letter-spacing="2.2" fill="#cbd5e1">LỊCH TUẦN · LỚP 12</text>
+
+  <!-- Crisp 7-day grid recessed panel -->
+  <g transform="translate(30, 250)">
+    <!-- Outer metallic bevel shadow -->
+    <rect x="-2" y="-2" width="356" height="236" rx="20" fill="#ffffff" opacity="0.5"/>
+    <rect x="0" y="0" width="352" height="232" rx="18" fill="url(#panelBg)" stroke="#475569" stroke-opacity="0.65" stroke-width="1.2"/>
+
+    <!-- Top status bar inside panel -->
+    <text x="20" y="30" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.4" fill="#e2e8f0">CHU KỲ 7 NGÀY</text>
+    <text x="332" y="30" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="600" letter-spacing="0.8" fill="#2dd4bf">T2 — CN</text>
+    <line x1="20" y1="42" x2="332" y2="42" stroke="#64748b" stroke-opacity="0.35" stroke-width="1"/>
+
+    <!-- Day header labels (7 columns) -->
+    <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="700" fill="#94a3b8" text-anchor="middle">
+      <text x="41"  y="64">T2</text>
+      <text x="86"  y="64">T3</text>
+      <text x="131" y="64">T4</text>
+      <text x="176" y="64">T5</text>
+      <text x="221" y="64">T6</text>
+      <text x="266" y="64">T7</text>
+      <text x="311" y="64" fill="#f59e0b">CN</text>
+    </g>
+
+    <!-- 7x3 precision schedule grid slots -->
+    <!-- Row 1: Sáng -->
+    <g transform="translate(22, 76)">
+      <rect x="0"   y="0" width="38" height="36" rx="7" fill="#2dd4bf" fill-opacity="0.18" stroke="#2dd4bf" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="45"  y="0" width="38" height="36" rx="7" fill="#60a5fa" fill-opacity="0.18" stroke="#60a5fa" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="90"  y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="135" y="0" width="38" height="36" rx="7" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="180" y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="225" y="0" width="38" height="36" rx="7" fill="#34d399" fill-opacity="0.18" stroke="#34d399" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="270" y="0" width="38" height="36" rx="7" fill="#1e293b" fill-opacity="0.65" stroke="#475569" stroke-opacity="0.35" stroke-width="0.9"/>
+      <!-- Precision inner bars -->
+      <rect x="7"   y="15" width="24" height="5" rx="2.5" fill="#2dd4bf"/>
+      <rect x="52"  y="15" width="24" height="5" rx="2.5" fill="#60a5fa"/>
+      <rect x="97"  y="15" width="18" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="142" y="15" width="24" height="5" rx="2.5" fill="#f59e0b"/>
+      <rect x="187" y="15" width="20" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="232" y="15" width="24" height="5" rx="2.5" fill="#34d399"/>
+      <circle cx="289" cy="18" r="3" fill="#f59e0b" opacity="0.65"/>
+    </g>
+
+    <!-- Row 2: Chiều -->
+    <g transform="translate(22, 122)">
+      <rect x="0"   y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="45"  y="0" width="38" height="36" rx="7" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="90"  y="0" width="38" height="36" rx="7" fill="#f472b6" fill-opacity="0.18" stroke="#f472b6" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="135" y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="180" y="0" width="38" height="36" rx="7" fill="#a3e635" fill-opacity="0.18" stroke="#a3e635" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="225" y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="270" y="0" width="38" height="36" rx="7" fill="#1e293b" fill-opacity="0.65" stroke="#475569" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="7"   y="15" width="16" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="52"  y="15" width="24" height="5" rx="2.5" fill="#38bdf8"/>
+      <rect x="97"  y="15" width="24" height="5" rx="2.5" fill="#f472b6"/>
+      <rect x="142" y="15" width="20" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="187" y="15" width="24" height="5" rx="2.5" fill="#a3e635"/>
+      <rect x="232" y="15" width="18" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <circle cx="289" cy="18" r="3" fill="#64748b" opacity="0.6"/>
+    </g>
+
+    <!-- Row 3: Tối -->
+    <g transform="translate(22, 168)">
+      <rect x="0"   y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="45"  y="0" width="38" height="36" rx="7" fill="#334155" fill-opacity="0.55" stroke="#64748b" stroke-opacity="0.35" stroke-width="0.9"/>
+      <rect x="90"  y="0" width="38" height="36" rx="7" fill="#2dd4bf" fill-opacity="0.22" stroke="#2dd4bf" stroke-opacity="0.8" stroke-width="1.2"/>
+      <rect x="135" y="0" width="38" height="36" rx="7" fill="#fb923c" fill-opacity="0.18" stroke="#fb923c" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="180" y="0" width="38" height="36" rx="7" fill="#eab308" fill-opacity="0.18" stroke="#eab308" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="225" y="0" width="38" height="36" rx="7" fill="#60a5fa" fill-opacity="0.18" stroke="#60a5fa" stroke-opacity="0.65" stroke-width="1"/>
+      <rect x="270" y="0" width="38" height="36" rx="7" fill="#f8fafc" fill-opacity="0.12" stroke="#e2e8f0" stroke-opacity="0.45" stroke-width="1"/>
+      <rect x="7"   y="15" width="22" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="52"  y="15" width="16" height="5" rx="2.5" fill="#cbd5e1" opacity="0.45"/>
+      <rect x="97"  y="15" width="24" height="5" rx="2.5" fill="#2dd4bf"/>
+      <rect x="142" y="15" width="24" height="5" rx="2.5" fill="#fb923c"/>
+      <rect x="187" y="15" width="24" height="5" rx="2.5" fill="#eab308"/>
+      <rect x="232" y="15" width="24" height="5" rx="2.5" fill="#60a5fa"/>
+      <rect x="277" y="15" width="24" height="5" rx="2.5" fill="#f8fafc" opacity="0.75"/>
+    </g>
+  </g>
+
+  <!-- Subtle precision footer strip echoing textbook publisher bar -->
+  <rect x="0" y="518" width="412" height="58" fill="url(#footerMetal)"/>
+  <line x1="0" y1="518" x2="412" y2="518" stroke="#f8fafc" stroke-opacity="0.45" stroke-width="1"/>
+  <rect x="30" y="534" width="26" height="26" rx="6" fill="url(#badgeMetal)"/>
+  <path d="M37 547 H49 M43 541 V553" stroke="#111827" stroke-width="2.2" stroke-linecap="round"/>
+  <text x="68" y="551" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600" letter-spacing="0.8" fill="#e2e8f0">KẾ HOẠCH ÔN TẬP THPT · LỚP 12</text>
+
+  <!-- Overall metallic specular & spine bevel -->
+  <rect width="412" height="576" fill="url(#specular)" pointer-events="none"/>
+  <rect width="412" height="576" fill="url(#spineShade)" pointer-events="none"/>
+</svg>
