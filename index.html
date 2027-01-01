@@ -75,27 +75,22 @@
       <nav class="drawer-nav" aria-label="Các trang chính">
         <button class="drawer-link is-active" data-nav="home" type="button">
           <span>Trang chủ</span>
-          <span class="drawer-meta">00</span>
         </button>
         <button class="drawer-link" data-nav="subjects" type="button">
           <span>9 Môn học</span>
-          <span class="drawer-meta">09</span>
         </button>
         <button class="drawer-link" data-nav="planner" type="button">
           <span>Lịch tuần</span>
-          <span class="drawer-meta">T2–CN</span>
         </button>
         <button class="drawer-link" data-nav="mistakes" type="button">
           <span>Ôn câu sai</span>
           <span class="nav-badge is-zero" id="nav-wrong-count">0</span>
         </button>
         <button class="drawer-link" data-nav="history" type="button">
-          <span>Lịch sử</span>
-          <span class="drawer-meta" id="drawer-history-count">0</span>
+          <span>Lịch sử làm bài</span>
         </button>
         <button class="drawer-link" id="btn-open-backup" type="button">
           <span>Sao lưu JSON</span>
-          <span class="drawer-meta">.json</span>
         </button>
       </nav>
 
@@ -206,7 +201,7 @@
         <div class="quiz-shell container">
           <div class="quiz-topbar">
             <button class="btn-ghost-sm" id="btn-exit-quiz" type="button">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
               </svg>
               <span>Thoát</span>
@@ -219,8 +214,9 @@
             </div>
 
             <div class="quiz-topbar-right">
+              <span class="quiz-topbar-counter" id="quiz-topbar-counter">1 / 1</span>
               <div class="quiz-timer" id="quiz-timer" hidden>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v5l3 2" />
                 </svg>

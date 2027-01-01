@@ -171,6 +171,8 @@ const state = {
   plannerDialogMode: 'date', // 'date' | 'recurring'
   plannerDialogRecurringDays: new Set([1, 3, 5]), // T2-T4-T6 default
   mistakesSubjectFilter: 'all', // 'all' | subjectId
+  mistakesExpandedLessons: new Set(), // lessonIds showing all items instead of first 5
+  historySubjectFilter: 'all', // 'all' | subjectId
   session: null,
   lastResult: null,
   reviewFilter: 'all', // 'all' | 'wrong'
@@ -352,8 +354,6 @@ function updateBadges() {
     navBadge.textContent = String(wrongCount);
     navBadge.classList.toggle('is-zero', wrongCount === 0);
   }
-  const histEl = document.getElementById('drawer-history-count');
-  if (histEl) histEl.textContent = String(getHistory().length);
   const totalQEl = document.getElementById('drawer-total-questions');
   if (totalQEl) totalQEl.textContent = `${allQuestions.length} câu hỏi`;
 }
@@ -500,9 +500,28 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 
   const isHome = nextView === 'home';
   document.body.classList.toggle('is-home', isHome);
+  document.body.classList.toggle('is-quiz-focus', nextView === 'quiz');
   const siteHeader = document.getElementById('site-header');
   if (siteHeader) {
     siteHeader.classList.toggle('is-workspace', !isHome);
+  }
+
+  // Contextual Header CTA
+  const headerCta = document.getElementById('btn-nav-planner');
+  if (headerCta) {
+    if (isHome) {
+      headerCta.textContent = 'Lịch tuần';
+      headerCta.classList.remove('is-subtle');
+      headerCta.dataset.headerAction = 'planner';
+    } else if (nextView === 'planner') {
+      headerCta.textContent = '← Về kệ sách';
+      headerCta.classList.add('is-subtle');
+      headerCta.dataset.headerAction = 'home';
+    } else {
+      headerCta.textContent = 'Lịch tuần';
+      headerCta.classList.add('is-subtle');
+      headerCta.dataset.headerAction = 'planner';
+    }
   }
 
   const nextHash = nextView === 'subject' ? `#subject/${state.activeSubjectId}` : `#${nextView}`;
@@ -1070,6 +1089,10 @@ function renderSubjectWorkspaceView() {
             .join(', ')
         : `${selIds.length} bài đã chọn`;
 
+  const avgBestPct = lessons.length
+    ? Math.round(lessons.reduce((a, l) => a + (stats[l.id]?.bestPercent || 0), 0) / lessons.length)
+    : 0;
+
   container.innerHTML = `
     <div class="subject-workspace" style="${subjectStyleVars(subject.accent)}">
       <div class="workspace-topbar">
@@ -1080,15 +1103,11 @@ function renderSubjectWorkspaceView() {
           <span>Về kệ sách</span>
         </button>
 
-        <div class="workspace-actions">
-          <button class="btn-secondary" id="btn-ws-add-q" type="button">+ Thêm câu hỏi</button>
-          ${subjectWrongCount > 0 ? `<button class="btn-secondary" id="btn-ws-wrong" type="button">Ôn câu sai (${subjectWrongCount})</button>` : ''}
-          <button class="btn-primary" id="btn-ws-quick-exam" type="button">Thi thử nhanh</button>
-        </div>
+        ${subjectWrongCount > 0 ? `<button class="btn-danger-tint" id="btn-ws-wrong" type="button">Ôn câu sai (${subjectWrongCount})</button>` : ''}
       </div>
 
       <div class="workspace-hero">
-        <div class="workspace-cover-col">
+        <div class="workspace-hero-left">
           <div class="workspace-cover-frame">
             <img
               src="${escapeHtml(getSubjectCoverSrc(subject))}"
@@ -1099,31 +1118,47 @@ function renderSubjectWorkspaceView() {
               data-fb-meta="${sum.totalCount} câu"
               data-fb-accent="${escapeHtml(subject.accent)}"
             />
+            <div class="cover-overlay-actions">
+              <button type="button" class="btn-cover-swap" id="btn-ws-change-cover">Đổi ảnh bìa</button>
+              ${hasCustomCover ? `<button type="button" class="btn-cover-swap" id="btn-ws-reset-cover">Ảnh gốc</button>` : ''}
+            </div>
           </div>
-          <div class="workspace-cover-actions">
-            <button type="button" class="btn-cover-swap" id="btn-ws-change-cover">Đổi ảnh bìa</button>
-            ${hasCustomCover ? `<button type="button" class="btn-cover-swap" id="btn-ws-reset-cover">Ảnh gốc</button>` : ''}
+
+          <div class="workspace-hero-info">
+            <span class="section-kicker">${subject.hasFullBank ? 'NGÂN HÀNG ĐẦY ĐỦ' : 'BỘ ĐỀ KHỞI ĐẦU'} · LỚP 12 HKI</span>
+            <h2 class="workspace-title">${escapeHtml(subject.name)}</h2>
+            <p class="section-desc">${escapeHtml(subject.tagline)}</p>
+            <div class="workspace-stats-row">
+              <span class="count-tag">${sum.lessonCount} bài học</span>
+              <span class="count-tag">${sum.mcqCount} trắc nghiệm</span>
+              <span class="count-tag">${sum.tfCount} đúng/sai</span>
+              ${subjectCustom.length > 0 ? `<span class="count-tag tag-custom">${subjectCustom.length} tự thêm</span>` : ''}
+              ${subjectWrongCount > 0 ? `<span class="count-tag tag-wrong">${subjectWrongCount} câu sai</span>` : ''}
+            </div>
           </div>
         </div>
 
-        <div>
-          <span class="section-kicker">${subject.hasFullBank ? 'NGÂN HÀNG ĐẦY ĐỦ' : 'BỘ ĐỀ KHỞI ĐẦU'} · LỚP 12 HKI</span>
-          <h2 class="workspace-title">${escapeHtml(subject.name)}</h2>
-          <p class="section-desc">${escapeHtml(subject.tagline)}</p>
-          <div class="workspace-stats-row">
-            <span class="count-tag">${sum.lessonCount} bài học</span>
-            <span class="count-tag">${sum.mcqCount} trắc nghiệm</span>
-            <span class="count-tag">${sum.tfCount} đúng/sai</span>
-            ${subjectCustom.length > 0 ? `<span class="count-tag tag-custom">${subjectCustom.length} câu tự thêm</span>` : ''}
-            ${subjectWrongCount > 0 ? `<span class="count-tag tag-wrong">${subjectWrongCount} câu sai</span>` : ''}
+        <div class="workspace-hero-dock">
+          <div class="workspace-dock-btns">
+            <button class="btn-primary" id="btn-ws-quick-exam" type="button">Thi thử nhanh</button>
+            <button class="btn-secondary" id="btn-ws-add-q" type="button">+ Thêm câu hỏi</button>
+          </div>
+          <div class="workspace-dock-progress">
+            <div class="progress-meta">
+              <span>Tiến độ làm chủ</span>
+              <span>${avgBestPct}%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="--progress:${avgBestPct / 100}"></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="section-head" style="margin-bottom:20px">
+      <div class="section-head" style="margin-bottom:18px">
         <div>
-          <h3 class="composer-title" style="font-size:1.3rem">Bài học / Chuyên đề</h3>
-          <p class="section-desc">Bấm “Luyện bài này” để ôn ngay hoặc chọn nhiều bài để ghép đề bên dưới.</p>
+          <h3 class="composer-title" style="font-size:1.28rem">Bài học / Chuyên đề</h3>
+          <p class="section-desc">Bấm “Luyện bài này” để ôn ngay hoặc đánh dấu tròn để ghép đề bên dưới.</p>
         </div>
         <div class="section-tools">
           <button class="chip-btn" id="btn-ws-select-all" type="button">Chọn tất cả</button>
@@ -1144,7 +1179,8 @@ function renderSubjectWorkspaceView() {
                 <div class="lesson-card-top">
                   <span class="lesson-num">${numLabel}</span>
                   <button class="lesson-select-toggle" type="button" data-ws-action="toggle" data-lesson-id="${escapeHtml(l.id)}" aria-pressed="${selected}">
-                    ${selected ? 'Đã chọn ghép đề' : 'Chọn ghép đề'}
+                    <span class="lesson-check-ring" aria-hidden="true">${selected ? getCheckSvg() : ''}</span>
+                    <span>${selected ? 'Ghép đề' : 'Chọn'}</span>
                   </button>
                 </div>
 
@@ -1256,11 +1292,11 @@ function renderSubjectWorkspaceView() {
         </div>
 
         <div class="scoring-note">
-          <span class="scoring-pill">Thang điểm Đúng / Sai THPT 2025</span>
-          <span>1 ý: <strong>0.1đ</strong></span>
-          <span>2 ý: <strong>0.25đ</strong></span>
-          <span>3 ý: <strong>0.5đ</strong></span>
-          <span>4 ý: <strong>1.0đ</strong></span>
+          <span class="scoring-label-plain">Thang điểm Đúng / Sai THPT 2025:</span>
+          <span>1 ý <strong>0.1đ</strong></span>
+          <span>2 ý <strong>0.25đ</strong></span>
+          <span>3 ý <strong>0.5đ</strong></span>
+          <span>4 ý <strong>1.0đ</strong></span>
         </div>
       </div>
 
@@ -1971,7 +2007,7 @@ function renderPlannerView() {
               type="text"
               id="planner-quick-input"
               class="planner-quick-input"
-              placeholder="Thêm nhanh việc cho ${selectedDay.label} (${selectedDay.dateLabel}) rồi nhấn Enter..."
+              placeholder="Thêm việc cho ${selectedDay.label} (Enter)..."
               maxlength="160"
               required
             />
@@ -2339,6 +2375,10 @@ function updateProgressBar() {
   const ratio = s.items.length ? answeredCount / s.items.length : 0;
   document.getElementById('quiz-progress-bar').style.setProperty('--progress', String(ratio));
   document.getElementById('palette-progress-text').textContent = `${answeredCount}/${s.items.length}`;
+  const topCounter = document.getElementById('quiz-topbar-counter');
+  if (topCounter) {
+    topCounter.textContent = `${s.currentIndex + 1} / ${s.items.length}`;
+  }
 }
 
 function renderPalette() {
@@ -2432,12 +2472,20 @@ function renderCurrentQuestion(shakeOnWrong = false) {
 
     if (isChecked) {
       const ev = evaluateQuestion(item, ans, hasTF);
-      bodyHtml += `
-        <div class="explanation-box ${ev.isCorrect ? 'is-correct' : 'is-wrong'}">
-          <strong>${ev.isCorrect ? 'Chính xác.' : `Chưa đúng. Đáp án đúng là ${item.correctDisplayKey}.`}</strong>
-          ${item.explanation ? `<div style="margin-top:6px">${formatInlineCode(item.explanation)}</div>` : ''}
-        </div>
-      `;
+      if (item.explanation) {
+        bodyHtml += `
+          <div class="explanation-box ${ev.isCorrect ? 'is-correct' : 'is-wrong'}">
+            <strong>${ev.isCorrect ? '✓ Chính xác.' : `✗ Chưa đúng — Đáp án đúng: ${item.correctDisplayKey}.`}</strong>
+            <div style="margin-top:6px">${formatInlineCode(item.explanation)}</div>
+          </div>
+        `;
+      } else {
+        bodyHtml += `
+          <div class="feedback-strip ${ev.isCorrect ? 'is-correct' : 'is-wrong'}">
+            <span>${ev.isCorrect ? '✓ Chính xác' : `✗ Chưa đúng — Đáp án đúng: ${item.correctDisplayKey}`}</span>
+          </div>
+        `;
+      }
     }
   } else {
     const tfAns = ans && typeof ans === 'object' ? ans : {};
@@ -2628,6 +2676,13 @@ function submitQuiz() {
   renderResultsView();
 }
 
+function getSemanticScoreColor(score10) {
+  const s = Number(score10) || 0;
+  if (s >= 8) return '#22c55e';
+  if (s >= 5) return '#f59e0b';
+  return '#f43f5e';
+}
+
 // ===== RESULTS VIEW =====
 function renderResultsView() {
   const r = state.lastResult;
@@ -2637,6 +2692,7 @@ function renderResultsView() {
 
   const subj = s.subjectId ? getSubjectById(s.subjectId) : null;
   const pct = Math.min(100, Math.max(0, r.accuracy));
+  const scoreColor = getSemanticScoreColor(r.score10);
   const msg =
     r.score10 >= 9
       ? 'Xuất sắc. Bạn đã nắm rất chắc phần này.'
@@ -2673,15 +2729,22 @@ function renderResultsView() {
         .map((d, idx) => {
           const item = d.item;
           let detailHtml = '';
+          let statusCls = d.isCorrect ? 'is-correct' : 'is-wrong';
+          let statusText = d.isCorrect ? 'ĐÚNG' : 'SAI';
+
           if (item.type === 'mcq') {
             const correctOpt = item.displayOptions.find((o) => o.displayKey === item.correctDisplayKey);
             const userOpt = item.displayOptions.find((o) => o.displayKey === d.userAnswer);
+            if (!d.userAnswer) {
+              statusCls = 'is-blank';
+              statusText = 'BỎ TRỐNG';
+            }
             detailHtml = `
               <div class="review-ans-line">
                 Bạn chọn: ${
                   d.userAnswer
                     ? `<span class="${d.isCorrect ? '' : 'user-wrong'}">${d.userAnswer}. ${formatInlineCode(userOpt?.text || '(hình ảnh)')}</span>`
-                    : '<span class="user-wrong">Chưa trả lời</span>'
+                    : '<span style="color:var(--text-dim)">Bỏ trống</span>'
                 }
               </div>
               <div class="review-ans-line">
@@ -2690,9 +2753,22 @@ function renderResultsView() {
               ${item.explanation ? `<div class="explanation-box">${formatInlineCode(item.explanation)}</div>` : ''}
             `;
           } else {
+            const tfAnsObj = d.userAnswer && typeof d.userAnswer === 'object' ? d.userAnswer : {};
+            const hasAnyTfAnswer = Object.keys(tfAnsObj).length > 0;
+            if (!hasAnyTfAnswer) {
+              statusCls = 'is-blank';
+              statusText = 'BỎ TRỐNG';
+            } else if (d.correctCount === 0) {
+              statusCls = 'is-wrong';
+              statusText = 'SAI 0/4';
+            } else {
+              statusCls = d.isCorrect ? 'is-correct' : 'is-wrong';
+              statusText = `ĐÚNG ${d.correctCount}/4 (+${d.earnedPoints}đ)`;
+            }
+
             detailHtml = item.statements
               .map((st) => {
-                const u = d.userAnswer[st.key];
+                const u = tfAnsObj[st.key];
                 const ok = u === st.answer;
                 return `
                   <div class="review-ans-line">
@@ -2700,7 +2776,7 @@ function renderResultsView() {
                     ${formatInlineCode(st.text)}
                     <br/>
                     <span style="font-size:0.82rem">
-                      Bạn chọn: <span class="${ok ? '' : 'user-wrong'}">${u === true ? 'Đúng' : u === false ? 'Sai' : 'Bỏ trống'}</span>,
+                      Bạn chọn: <span class="${u === undefined ? '' : ok ? '' : 'user-wrong'}">${u === true ? 'Đúng' : u === false ? 'Sai' : 'Bỏ trống'}</span>,
                       đáp án: <strong>${st.answer ? 'Đúng' : 'Sai'}</strong>
                     </span>
                   </div>
@@ -2710,18 +2786,16 @@ function renderResultsView() {
           }
 
           return `
-            <article class="review-item ${d.isCorrect ? 'is-correct' : 'is-wrong'}">
+            <article class="review-item ${statusCls}">
               <div class="review-item-head">
                 <div class="q-tags">
                   <span class="q-tag tag-lesson">${escapeHtml(item.lessonCode)}</span>
                   <span class="q-tag tag-type">${item.type === 'mcq' ? 'Trắc nghiệm' : 'Đúng / Sai'}</span>
                   <span class="q-tag">Câu ${idx + 1}</span>
                 </div>
-                <span class="review-status ${d.isCorrect ? 'is-correct' : 'is-wrong'}">
-                  ${d.isCorrect ? 'ĐÚNG' : item.type === 'truefalse' ? `ĐÚNG ${d.correctCount}/4 (+${d.earnedPoints}đ)` : 'SAI'}
-                </span>
+                <span class="review-status ${statusCls}">${statusText}</span>
               </div>
-              <div class="q-stem" style="font-size:1rem;margin-bottom:8px">${formatInlineCode(item.question)}</div>
+              <div class="q-stem" style="font-size:0.98rem;margin-bottom:8px">${formatInlineCode(item.question)}</div>
               ${item.tableHtml ? `<div class="q-table-wrap">${item.tableHtml}</div>` : ''}
               ${detailHtml}
             </article>
@@ -2732,7 +2806,7 @@ function renderResultsView() {
 
   container.innerHTML = `
     <div class="results-hero">
-      <div class="score-ring" style="--pct:${pct}%">
+      <div class="score-ring" style="--pct:${pct}%;--score-color:${scoreColor}">
         <strong>${r.score10.toFixed(2)}</strong>
         <span>/ 10 điểm</span>
       </div>
@@ -2741,7 +2815,8 @@ function renderResultsView() {
         <span class="section-kicker">${subj ? escapeHtml(subj.name) + ' · ' : ''}${escapeHtml(s.title)}</span>
         <h2 class="results-title">${msg}</h2>
         <p class="results-sub">
-          Hoàn thành trong <strong>${formatDuration(r.elapsedSeconds)}</strong>, đạt <strong>${r.rawEarned}/${r.rawMax}đ</strong> (${r.accuracy}% chính xác).
+          Hoàn thành trong <strong>${formatDuration(r.elapsedSeconds)}</strong> · <strong>${r.score10.toFixed(2)} / 10 điểm</strong>
+          <span class="results-sub-mono">(quy đổi từ ${r.rawEarned} / ${r.rawMax}đ gốc · ${r.accuracy}% chính xác)</span>
         </p>
 
         <div class="results-metrics">
@@ -2814,6 +2889,40 @@ function renderResultsView() {
   });
 }
 
+function renderMistakeDetailBody(q) {
+  if (q.type === 'mcq') {
+    const opts = Array.isArray(q.options) ? q.options : [];
+    return `
+      <div class="mistake-body">
+        ${opts
+          .map(
+            (o) => `
+            <div class="mistake-opt-row ${o.key === q.answer ? 'is-answer' : ''}">
+              <strong style="font-family:var(--font-mono)">${escapeHtml(o.key)}.</strong>
+              <span>${formatInlineCode(o.text || '(hình ảnh)')}</span>
+            </div>`
+          )
+          .join('')}
+        ${q.explanation ? `<div class="explanation-box" style="margin-top:4px">${formatInlineCode(q.explanation)}</div>` : ''}
+      </div>
+    `;
+  }
+  const stmts = Array.isArray(q.statements) ? q.statements : [];
+  return `
+    <div class="mistake-body">
+      ${stmts
+        .map(
+          (st) => `
+          <div class="mistake-opt-row ${st.answer ? 'is-answer' : ''}" style="justify-content:space-between">
+            <span><strong style="font-family:var(--font-mono)">${escapeHtml(st.key)})</strong> ${formatInlineCode(st.text)}</span>
+            <span class="tf-ans-chip ${st.answer ? 'is-true' : 'is-false'}" style="flex-shrink:0">${st.answer ? 'ĐÚNG' : 'SAI'}</span>
+          </div>`
+        )
+        .join('')}
+    </div>
+  `;
+}
+
 // ===== MISTAKES VIEW =====
 function renderMistakesView() {
   const container = document.getElementById('mistakes-content');
@@ -2827,6 +2936,7 @@ function renderMistakesView() {
           <span class="section-kicker">ÔN TẬP</span>
           <h2 class="section-title">Ôn câu sai</h2>
         </div>
+        <button class="btn-ghost-sm" type="button" id="btn-mistakes-back">← Về kệ sách</button>
       </div>
       <div class="empty-state">
         <h3>Chưa có câu sai nào</h3>
@@ -2835,6 +2945,7 @@ function renderMistakesView() {
       </div>
     `;
     document.getElementById('btn-mistakes-home')?.addEventListener('click', () => switchView('home'));
+    document.getElementById('btn-mistakes-back')?.addEventListener('click', () => switchView('home'));
     return;
   }
 
@@ -2875,13 +2986,13 @@ function renderMistakesView() {
       <div>
         <span class="section-kicker">CẦN ÔN LẠI</span>
         <h2 class="section-title">Ôn câu sai (${wrongIdsAll.length} câu)</h2>
-        <p class="section-desc">Trả lời đúng trong chế độ Ôn câu sai sẽ tự động gỡ câu đó khỏi danh sách.</p>
+        <p class="section-desc">Bấm vào từng câu để xem ngay đáp án đúng. Trả lời đúng trong chế độ Ôn câu sai sẽ tự gỡ câu đó khỏi danh sách.</p>
       </div>
       <div class="section-tools">
         <button class="btn-primary" id="btn-practice-all-wrong" type="button">
           ${state.mistakesSubjectFilter === 'all' ? `Ôn tất cả (${wrongIdsAll.length})` : `Ôn môn này (${filteredWrongCount})`}
         </button>
-        <button class="chip-btn" id="btn-clear-all-wrong" type="button">Xóa danh sách</button>
+        <button class="btn-danger-tint" id="btn-clear-all-wrong" type="button">Xóa danh sách</button>
       </div>
     </div>
 
@@ -2902,48 +3013,77 @@ function renderMistakesView() {
     </div>
 
     ${grouped
-      .map(
-        (g) => `
-        <div class="mistake-lesson-group">
-          <div class="mistake-group-head">
-            <h3>
-              <span class="task-chip" style="--chip-color:${g.subject.accent}">
-                <span class="task-chip-dot" aria-hidden="true"></span>
-                ${escapeHtml(g.subject.shortName)}
-              </span>
-              <span>${escapeHtml(g.lesson.code)}: ${escapeHtml(g.lesson.title)}</span>
-              <span class="count-tag tag-wrong">${g.items.length} câu</span>
-            </h3>
-            <div style="display:flex;gap:8px">
-              <button class="btn-ghost-sm" type="button" data-wrong-lesson="${escapeHtml(g.lesson.id)}" data-wrong-subj="${g.subject.id}">Ôn bài này</button>
-              <button class="chip-btn" type="button" data-clear-lesson="${escapeHtml(g.lesson.id)}">Xóa</button>
+      .map((g) => {
+        const isExpanded = state.mistakesExpandedLessons.has(g.lesson.id);
+        const visibleItems = isExpanded ? g.items : g.items.slice(0, 5);
+        const remainCount = g.items.length - visibleItems.length;
+        return `
+          <div class="mistake-lesson-group">
+            <div class="mistake-group-head">
+              <h3>
+                <span class="task-chip" style="--chip-color:${g.subject.accent}">
+                  <span class="task-chip-dot" aria-hidden="true"></span>
+                  ${escapeHtml(g.subject.shortName)}
+                </span>
+                <span>${escapeHtml(g.lesson.code)}: ${escapeHtml(g.lesson.title)}</span>
+                <span class="count-tag tag-wrong">${g.items.length} câu</span>
+              </h3>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="btn-ghost-sm" type="button" data-wrong-lesson="${escapeHtml(g.lesson.id)}" data-wrong-subj="${g.subject.id}">Ôn bài này</button>
+                <button class="btn-danger-tint" type="button" data-clear-lesson="${escapeHtml(g.lesson.id)}">Xóa</button>
+              </div>
+            </div>
+            <div class="review-list">
+              ${visibleItems
+                .map(
+                  (q) => `
+                  <details class="mistake-details">
+                    <summary class="mistake-summary">
+                      <div class="mistake-summary-left">
+                        <div class="q-tags">
+                          <span class="q-tag tag-type">${q.type === 'mcq' ? 'Trắc nghiệm' : 'Đúng / Sai'}</span>
+                          ${q.level && q.level !== 'Mixed' ? `<span class="q-tag tag-level-${q.level}">${levelLabel(q.level)}</span>` : ''}
+                        </div>
+                        <div class="mistake-summary-q">${formatInlineCode(q.question)}</div>
+                      </div>
+                      <span class="mistake-chevron" aria-hidden="true">▾</span>
+                    </summary>
+                    ${renderMistakeDetailBody(q)}
+                  </details>
+                `
+                )
+                .join('')}
+              ${
+                remainCount > 0
+                  ? `<button type="button" class="btn-secondary" style="justify-self:start" data-expand-mistake-lesson="${escapeHtml(g.lesson.id)}">Xem thêm ${remainCount} câu</button>`
+                  : g.items.length > 5 && isExpanded
+                    ? `<button type="button" class="btn-ghost-sm" style="justify-self:start" data-collapse-mistake-lesson="${escapeHtml(g.lesson.id)}">Thu gọn</button>`
+                    : ''
+              }
             </div>
           </div>
-          <div class="review-list">
-            ${g.items
-              .slice(0, 5)
-              .map(
-                (q) => `
-                <article class="review-item is-wrong">
-                  <div class="review-item-head">
-                    <span class="q-tag tag-type">${q.type === 'mcq' ? 'Trắc nghiệm' : 'Đúng / Sai'}</span>
-                  </div>
-                  <div class="q-stem" style="font-size:0.96rem;margin-bottom:0">${formatInlineCode(q.question)}</div>
-                </article>
-              `
-              )
-              .join('')}
-            ${g.items.length > 5 ? `<div style="font-size:0.84rem;color:var(--text-dim);padding-left:6px">Và ${g.items.length - 5} câu nữa. Bấm “Ôn bài này” để luyện đủ.</div>` : ''}
-          </div>
-        </div>
-      `
-      )
+        `;
+      })
       .join('')}
   `;
 
   container.querySelectorAll('[data-mfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.mistakesSubjectFilter = btn.dataset.mfilter;
+      renderMistakesView();
+    });
+  });
+
+  container.querySelectorAll('[data-expand-mistake-lesson]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mistakesExpandedLessons.add(btn.dataset.expandMistakeLesson);
+      renderMistakesView();
+    });
+  });
+
+  container.querySelectorAll('[data-collapse-mistake-lesson]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mistakesExpandedLessons.delete(btn.dataset.collapseMistakeLesson);
       renderMistakesView();
     });
   });
@@ -3000,6 +3140,7 @@ function renderHistoryView() {
           <span class="section-kicker">KẾT QUẢ</span>
           <h2 class="section-title">Lịch sử làm bài</h2>
         </div>
+        <button class="btn-ghost-sm" type="button" id="btn-hist-back">← Về kệ sách</button>
       </div>
       <div class="empty-state">
         <h3>Chưa có lượt làm bài nào</h3>
@@ -3008,44 +3149,122 @@ function renderHistoryView() {
       </div>
     `;
     document.getElementById('btn-hist-home')?.addEventListener('click', () => switchView('home'));
+    document.getElementById('btn-hist-back')?.addEventListener('click', () => switchView('home'));
     return;
   }
+
+  const subjectsInHistory = SUBJECTS.map((s) => ({
+    subject: s,
+    count: history.filter((h) => h.subjectId === s.id).length,
+  })).filter((x) => x.count > 0);
+
+  if (
+    state.historySubjectFilter !== 'all' &&
+    !subjectsInHistory.some((x) => x.subject.id === state.historySubjectFilter)
+  ) {
+    state.historySubjectFilter = 'all';
+  }
+
+  const filtered =
+    state.historySubjectFilter === 'all'
+      ? history
+      : history.filter((h) => h.subjectId === state.historySubjectFilter);
 
   container.innerHTML = `
     <div class="section-head">
       <div>
         <span class="section-kicker">KẾT QUẢ</span>
         <h2 class="section-title">Lịch sử làm bài</h2>
-        <p class="section-desc">Lưu ${history.length} lượt làm bài gần nhất trên trình duyệt của bạn.</p>
+        <p class="section-desc">${history.length} lượt làm bài gần nhất được lưu trên trình duyệt.</p>
       </div>
-      <button class="chip-btn" id="btn-clear-history" type="button">Xóa lịch sử</button>
+      <div class="section-tools">
+        <button class="btn-ghost-sm" id="btn-hist-back" type="button">← Về kệ sách</button>
+        <button class="btn-danger-tint" id="btn-clear-history" type="button">Xóa lịch sử</button>
+      </div>
     </div>
 
+    ${
+      subjectsInHistory.length > 1
+        ? `<div class="filter-bar" role="group" aria-label="Lọc lịch sử theo môn học">
+            <button type="button" class="chip-btn ${state.historySubjectFilter === 'all' ? 'is-active' : ''}" data-hfilter="all">
+              Tất cả (${history.length})
+            </button>
+            ${subjectsInHistory
+              .map(
+                ({ subject, count }) => `
+                <button type="button" class="chip-btn ${state.historySubjectFilter === subject.id ? 'is-active' : ''}" data-hfilter="${subject.id}">
+                  <span class="task-chip-dot" style="background:${subject.accent}" aria-hidden="true"></span>
+                  ${escapeHtml(subject.shortName)} (${count})
+                </button>
+              `
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
+
     <div class="history-list">
-      ${history
-        .map((h) => {
+      ${filtered
+        .map((h, i) => {
+          const origIdx = history.indexOf(h);
           const subj = h.subjectId ? getSubjectById(h.subjectId) : null;
+          const scoreColor = getSemanticScoreColor(h.score10);
           return `
             <div class="history-card">
-              <div class="history-score" style="${subj ? `color:${subj.accent}` : ''}">${Number(h.score10).toFixed(2)}</div>
+              <div class="history-score" style="color:${scoreColor}">${Number(h.score10).toFixed(2)}</div>
               <div class="history-info">
                 <h4>
-                  ${subj ? `<span class="task-chip" style="--chip-color:${subj.accent};margin-right:8px"><span class="task-chip-dot" aria-hidden="true"></span>${escapeHtml(subj.shortName)}</span>` : ''}
-                  ${escapeHtml(h.title || 'Phiên ôn tập')}
+                  ${subj ? `<span class="planner-subject-pill" style="--c:${getPlannerAccent(subj.id)}"><span class="planner-subject-dot" aria-hidden="true"></span>${escapeHtml(subj.shortName)}</span>` : ''}
+                  <span>${escapeHtml(h.title || 'Phiên ôn tập')}</span>
                 </h4>
                 <p>
-                  ${h.isReviewMistakes ? 'Ôn câu sai' : h.mode === 'exam' ? 'Thi thử' : 'Luyện tập'},
-                  ${h.totalCorrectFull}/${h.totalQuestions} câu đúng (${h.accuracy}%),
-                  ${formatDuration(h.elapsedSeconds)},
+                  ${h.isReviewMistakes ? 'Ôn câu sai' : h.mode === 'exam' ? 'Thi thử' : 'Luyện tập'} ·
+                  ${h.totalCorrectFull}/${h.totalQuestions} câu đúng (${h.accuracy}%) ·
+                  ${formatDuration(h.elapsedSeconds)} ·
                   ${formatTimeAgo(h.createdAt)}
                 </p>
               </div>
+              <button
+                type="button"
+                class="btn-secondary"
+                data-hist-retry="${origIdx >= 0 ? origIdx : i}"
+              >
+                Làm lại
+              </button>
             </div>
           `;
         })
         .join('')}
     </div>
   `;
+
+  document.getElementById('btn-hist-back')?.addEventListener('click', () => switchView('home'));
+
+  container.querySelectorAll('[data-hfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.historySubjectFilter = btn.dataset.hfilter;
+      renderHistoryView();
+    });
+  });
+
+  container.querySelectorAll('[data-hist-retry]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const entry = history[Number(btn.dataset.histRetry)];
+      if (!entry) return;
+      const lessons = entry.lessonIds?.length ? entry.lessonIds : undefined;
+      launchSession({
+        subjectId: entry.subjectId || null,
+        mode: entry.mode || 'practice',
+        lessonIds: lessons,
+        type: 'all',
+        level: 'all',
+        count: entry.totalQuestions ? String(entry.totalQuestions) : 'all',
+        shuffleQuestions: true,
+        shuffleOptions: state.composer.shuffleOptions,
+        title: entry.title || 'Phiên ôn tập',
+      });
+    });
+  });
 
   document.getElementById('btn-clear-history')?.addEventListener('click', async () => {
     const ok = await askConfirm({
@@ -3177,10 +3396,11 @@ function bindEvents() {
   window.addEventListener('hashchange', handleHashChange);
 
   // Header CTAs & Drawer Toggle
-  document.getElementById('btn-nav-planner')?.addEventListener('click', async () => {
+  document.getElementById('btn-nav-planner')?.addEventListener('click', async (e) => {
     if (!(await confirmLeaveQuizIfNeeded())) return;
     closeNavDrawer();
-    navigateToView('planner');
+    const action = e.currentTarget?.dataset.headerAction || 'planner';
+    navigateToView(action === 'home' ? 'home' : 'planner');
   });
 
   document.getElementById('btn-menu-open')?.addEventListener('click', openNavDrawer);
