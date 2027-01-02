@@ -4,6 +4,7 @@ export const VALID_VIEWS = [
   'home',
   'subjects',
   'subject',
+  'atlas',
   'planner',
   'mistakes',
   'history',

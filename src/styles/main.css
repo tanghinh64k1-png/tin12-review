@@ -6464,6 +6464,169 @@ body {
   }
 }
 
+/* ===== B3-B6: BOOK TRANSITION, SHELF SHADER, ATLAS & FOCUS STUDIO ===== */
+::view-transition-group(active-book-cover) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shelf-plank {
+  position: relative;
+  overflow: hidden;
+}
+
+.shelf-shader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.72;
+  mix-blend-mode: screen;
+}
+
+.atlas-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 14px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.atlas-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.atlas-stage {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: radial-gradient(circle at 50% 45%, rgba(28, 32, 42, 0.9), rgba(6, 7, 10, 0.98));
+  margin-bottom: 20px;
+}
+
+.atlas-canvas {
+  width: 100%;
+  height: 520px;
+  display: block;
+  touch-action: none;
+}
+
+.atlas-tooltip {
+  padding: 10px 14px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(6, 7, 10, 0.85);
+}
+
+.atlas-accessible-list {
+  display: grid;
+  gap: 14px;
+}
+
+.atlas-subj-group h3 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.atlas-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focus-timer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+
+.focus-phase-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5eead4;
+}
+
+.focus-timer-display {
+  font-family: var(--font-mono);
+  font-size: clamp(2.6rem, 7vw, 3.6rem);
+  font-weight: 600;
+  color: #f8fafc;
+  letter-spacing: 0.04em;
+}
+
+.focus-task-row {
+  width: 100%;
+  display: flex;
+}
+
+.focus-presets,
+.focus-controls,
+.focus-audio-modes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.focus-audio-panel {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  gap: 10px;
+}
+
+.focus-audio-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.focus-audio-status {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.focus-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.focus-vol-row input[type='range'] {
+  flex: 1;
+  accent-color: #cbd0da;
+}
+
+@media (max-width: 640px) {
+  .atlas-canvas {
+    height: 360px;
+  }
+}
+
 /* ===== PHASE 3 MOTION POLISH & VIEW TRANSITIONS ===== */
 @keyframes answer-confirm {
   0% {

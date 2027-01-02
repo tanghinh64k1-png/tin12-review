@@ -83,6 +83,9 @@ import {
   runViewTransition,
 } from './effects.js';
 import { initPlannerDial } from './plannerScene.js';
+import { initShelfShader } from './shelfShader.js';
+import { buildAtlasGraphData, initAtlasCanvas } from './atlasGraph.js';
+import { createFocusAudioController, triggerHaptic } from './focusAudio.js';
 import {
   escapeHtml,
   formatInlineCode,
@@ -518,13 +521,51 @@ function parseHash() {
   );
 }
 
+let shelfShaderController = null;
+let atlasController = null;
+const focusAudio = createFocusAudioController();
+const focusState = {
+  timerId: null,
+  running: false,
+  totalSec: 25 * 60,
+  remainingSec: 25 * 60,
+  phase: 'Tập trung',
+};
+
 function navigateToView(nextView, opts = {}) {
   const prevView = state.view;
-  const shouldTransition =
-    (prevView === 'home' && nextView === 'subject') ||
-    (prevView === 'subject' && nextView === 'home');
-  if (shouldTransition) {
-    runViewTransition(() => switchView(nextView, opts));
+  const targetSubjId = opts.subjectId || state.activeSubjectId;
+  const openingBook = prevView === 'home' && nextView === 'subject';
+  const closingBook = prevView === 'subject' && nextView === 'home';
+
+  if (openingBook || closingBook) {
+    let sourceEl = null;
+    const vt = runViewTransition(() => switchView(nextView, opts), {
+      onBefore() {
+        sourceEl = openingBook
+          ? document.querySelector(`.shelf-book[data-shelf-subject="${targetSubjId}"] .shelf-book-face`)
+          : document.querySelector('.workspace-cover-frame');
+        if (sourceEl) sourceEl.style.viewTransitionName = 'active-book-cover';
+      },
+      onAfter() {
+        if (sourceEl) sourceEl.style.viewTransitionName = '';
+        const destEl = openingBook
+          ? document.querySelector('.workspace-cover-frame')
+          : document.querySelector(`.shelf-book[data-shelf-subject="${targetSubjId}"] .shelf-book-face`);
+        if (destEl) destEl.style.viewTransitionName = 'active-book-cover';
+        sourceEl = destEl;
+      },
+    });
+    if (vt && typeof vt === 'object' && vt.finished?.finally) {
+      vt.finished.finally(() => {
+        if (sourceEl) sourceEl.style.viewTransitionName = '';
+        document.querySelectorAll('[style*="active-book-cover"]').forEach((el) => {
+          el.style.viewTransitionName = '';
+        });
+      });
+    } else if (sourceEl) {
+      sourceEl.style.viewTransitionName = '';
+    }
   } else {
     switchView(nextView, opts);
   }
@@ -540,6 +581,13 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 
   if (prevView === 'planner' && nextView !== 'planner') {
     plannerDial?.pause();
+  }
+  if (prevView === 'home' && nextView !== 'home') {
+    shelfShaderController?.pause();
+  }
+  if (prevView === 'atlas' && nextView !== 'atlas') {
+    atlasController?.destroy();
+    atlasController = null;
   }
 
   const isHome = nextView === 'home';
@@ -586,6 +634,11 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
       animateShelfEntrance(document.getElementById('sgk-gallery'));
       state.homeMountedOnce = true;
     }
+    if (!shelfShaderController) {
+      shelfShaderController = initShelfShader(document.querySelectorAll('#sgk-gallery .shelf-plank'));
+    } else {
+      shelfShaderController.resume();
+    }
   } else {
     if (nextView === 'subject') {
       const subject = getSubjectById(state.activeSubjectId);
@@ -601,6 +654,7 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 
   if (nextView === 'subjects') renderSubjectsHubView();
   if (nextView === 'subject') renderSubjectWorkspaceView();
+  if (nextView === 'atlas') renderAtlasView();
   if (nextView === 'planner') {
     ensurePlannerDial();
     renderPlannerView();
@@ -1887,6 +1941,9 @@ function renderPlannerView() {
         <button class="planner-btn-metallic" id="btn-planner-open-dialog" type="button">
           + Thêm nhiệm vụ
         </button>
+        <button class="planner-btn-hairline" id="btn-planner-focus-studio" type="button">
+          Focus Mode
+        </button>
         <button class="planner-btn-hairline" id="btn-planner-seed-sample" type="button">
           Lịch mẫu
         </button>
@@ -2307,6 +2364,7 @@ function renderDailyStudyPlanHtml(plan) {
   document.getElementById('btn-planner-open-dialog')?.addEventListener('click', () => {
     openPlannerTaskDialog({ dateKey: selectedDay.dateKey });
   });
+  document.getElementById('btn-planner-focus-studio')?.addEventListener('click', openFocusStudio);
   document.getElementById('btn-planner-seed-sample')?.addEventListener('click', seedSamplePlannerTasks);
   headerLeft?.querySelectorAll('[data-pview]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2949,6 +3007,7 @@ function handleMcqSelect(displayKey) {
     const isCorrect = displayKey === item.correctDisplayKey;
     shouldShake = !isCorrect;
     recordQuestionOutcome(item.id, isCorrect, s.isReviewMistakes);
+    triggerHaptic(isCorrect ? 12 : [25, 40, 25]);
     if (!s.srsRated?.[item.id]) {
       const responseMs = state.questionShownAt > 0 ? Math.max(0, Date.now() - state.questionShownAt) : null;
       const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
@@ -3919,6 +3978,153 @@ function slugifyLessonId(subjectId, lessonCode) {
   return `${subjectId}-${clean || 'bai-moi'}`;
 }
 
+function renderAtlasView() {
+  const container = document.getElementById('atlas-content');
+  if (!container) return;
+
+  const graph = buildAtlasGraphData({
+    subjects: SUBJECTS,
+    allQuestions,
+    lessonStats: getLessonStats(),
+    srsCards: getSrsCards(),
+    now: getTodayDate(),
+  });
+  const lessonNodes = graph.nodes.filter((n) => n.kind === 'lesson');
+
+  container.innerHTML = `
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">DATA VISUALIZATION · CANVAS 2D</span>
+        <h2 class="section-title">Bản đồ tri thức (Atlas)</h2>
+        <p class="section-desc">
+          Kéo để di chuyển, cuộn để phóng to/thu nhỏ. Bấm trực tiếp vào nút bài học để luyện ngay. Bảng màu <code>oklch</code> thân thiện người mù màu.
+        </p>
+      </div>
+      <div class="section-tools">
+        <button type="button" class="btn-secondary" id="btn-atlas-reset">Căn giữa</button>
+        <button type="button" class="btn-ghost-sm" id="btn-atlas-back">← Về kệ sách</button>
+      </div>
+    </div>
+
+    <div class="atlas-legend" aria-label="Chú thích màu mức thành thạo">
+      <span><i style="background:oklch(0.68 0.02 250)"></i>Chưa học</span>
+      <span><i style="background:oklch(0.75 0.16 55)"></i>Cần củng cố (&lt;50%)</span>
+      <span><i style="background:oklch(0.76 0.13 220)"></i>Khá (50–79%)</span>
+      <span><i style="background:oklch(0.80 0.15 165)"></i>Vững (≥80%)</span>
+      <span><i style="background:transparent;border:2px solid #f8fafc"></i>Có câu FSRS đến hạn</span>
+    </div>
+
+    <div class="atlas-stage">
+      <canvas id="atlas-canvas" class="atlas-canvas" aria-label="Đồ thị bản đồ tri thức 9 môn học"></canvas>
+      <div class="atlas-tooltip" id="atlas-tooltip" aria-live="polite">Rê chuột hoặc bấm vào một bài học để xem chi tiết</div>
+    </div>
+
+    <div class="atlas-accessible-list" aria-label="Danh sách bài học truy cập bằng bàn phím">
+      ${SUBJECTS.map((subj) => {
+        const items = lessonNodes.filter((n) => n.subjectId === subj.id);
+        if (!items.length) return '';
+        return `
+          <div class="atlas-subj-group">
+            <h3 style="color:${subj.accent}">${escapeHtml(subj.name)}</h3>
+            <div class="atlas-chip-row">
+              ${items
+                .map(
+                  (n) =>
+                    `<button type="button" class="chip-btn" data-atlas-lesson="${escapeHtml(n.lessonId)}" data-atlas-subj="${escapeHtml(n.subjectId)}">${escapeHtml(n.lessonCode)}${n.practiced ? ` · ${n.mastery}%` : ''}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-atlas-back')?.addEventListener('click', () => navigateToView('home'));
+  const canvas = document.getElementById('atlas-canvas');
+  const tooltip = document.getElementById('atlas-tooltip');
+
+  atlasController?.destroy();
+  atlasController = initAtlasCanvas(canvas, graph, {
+    onHoverNode(node) {
+      if (!tooltip) return;
+      if (!node) {
+        tooltip.textContent = 'Rê chuột hoặc bấm vào một bài học để xem chi tiết';
+        return;
+      }
+      if (node.kind === 'subject') {
+        tooltip.textContent = `${node.label} · ${node.questionCount} câu hỏi (bấm để mở môn)`;
+      } else {
+        tooltip.textContent = `${node.label} · ${node.questionCount} câu · ${node.practiced ? `${node.mastery}%` : 'Chưa luyện'}${node.dueCount ? ` · ${node.dueCount} câu FSRS đến hạn` : ''}`;
+      }
+    },
+    onSelectLesson(node) {
+      if (node.kind === 'subject') {
+        navigateToView('subject', { subjectId: node.subjectId });
+      } else {
+        launchSession({
+          subjectId: node.subjectId,
+          mode: 'practice',
+          lessonIds: [node.lessonId],
+          count: 'all',
+          shuffleQuestions: true,
+          shuffleOptions: state.composer.shuffleOptions,
+          title: node.label,
+        });
+      }
+    },
+  });
+
+  document.getElementById('btn-atlas-reset')?.addEventListener('click', () => atlasController?.resetView());
+  container.querySelectorAll('[data-atlas-lesson]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      launchSession({
+        subjectId: btn.dataset.atlasSubj,
+        mode: 'practice',
+        lessonIds: [btn.dataset.atlasLesson],
+        count: 'all',
+        shuffleQuestions: true,
+        shuffleOptions: state.composer.shuffleOptions,
+        title: btn.textContent.trim(),
+      });
+    });
+  });
+}
+
+function updateFocusTimerUI() {
+  const disp = document.getElementById('focus-timer-display');
+  const phaseEl = document.getElementById('focus-phase-label');
+  const btn = document.getElementById('focus-start-pause');
+  if (disp) disp.textContent = formatDuration(focusState.remainingSec);
+  if (phaseEl) phaseEl.textContent = focusState.phase;
+  if (btn) btn.textContent = focusState.running ? 'Tạm dừng' : 'Bắt đầu';
+}
+
+function stopFocusTimer() {
+  if (focusState.timerId) {
+    clearInterval(focusState.timerId);
+    focusState.timerId = null;
+  }
+  focusState.running = false;
+  updateFocusTimerUI();
+}
+
+function openFocusStudio() {
+  const dialog = document.getElementById('focus-studio');
+  if (!dialog) return;
+  const sel = document.getElementById('focus-task-select');
+  if (sel) {
+    const todayTasks = getTasksForDate(getTasks(), getTodayDate());
+    sel.innerHTML =
+      `<option value="">Tự học tự do</option>` +
+      todayTasks
+        .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)}</option>`)
+        .join('');
+  }
+  updateFocusTimerUI();
+  dialog.showModal();
+}
+
 // ===== LIGHTBOX =====
 function openLightbox(src) {
   if (!isSafeImageUrl(src)) return;
@@ -4468,6 +4674,66 @@ function renderSmartSchedulePreview() {
   });
 
   document.getElementById('lightbox-close')?.addEventListener('click', closeLightbox);
+  document.getElementById('btn-quiz-focus')?.addEventListener('click', openFocusStudio);
+  document.getElementById('focus-studio-close')?.addEventListener('click', () => {
+    document.getElementById('focus-studio')?.close();
+  });
+  document.getElementById('focus-fullscreen-btn')?.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+  document.querySelectorAll('[data-focus-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mins = Number(btn.dataset.focusPreset) || 25;
+      stopFocusTimer();
+      focusState.totalSec = mins * 60;
+      focusState.remainingSec = mins * 60;
+      focusState.phase = mins === 5 ? 'Nghỉ ngắn' : 'Tập trung';
+      document.querySelectorAll('[data-focus-preset]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      updateFocusTimerUI();
+    });
+  });
+  document.getElementById('focus-start-pause')?.addEventListener('click', () => {
+    if (focusState.running) {
+      stopFocusTimer();
+      return;
+    }
+    focusState.running = true;
+    updateFocusTimerUI();
+    focusState.timerId = setInterval(() => {
+      focusState.remainingSec -= 1;
+      if (focusState.remainingSec <= 0) {
+        stopFocusTimer();
+        focusState.remainingSec = focusState.totalSec;
+        triggerHaptic([40, 60, 40]);
+        showToast(`Hoàn thành phiên ${focusState.phase}!`);
+      }
+      updateFocusTimerUI();
+    }, 1000);
+  });
+  document.getElementById('focus-reset')?.addEventListener('click', () => {
+    stopFocusTimer();
+    focusState.remainingSec = focusState.totalSec;
+    updateFocusTimerUI();
+  });
+  document.querySelectorAll('[data-audio-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.audioMode;
+      const applied = focusAudio.setMode(mode);
+      document.querySelectorAll('[data-audio-mode]').forEach((b) => b.classList.toggle('is-active', b.dataset.audioMode === applied));
+      const status = document.getElementById('focus-audio-status');
+      if (status) {
+        status.textContent =
+          applied === 'brown' ? 'Ồn nâu' : applied === 'rain' ? 'Mưa nhẹ' : applied === 'pad' ? 'Nhạc nền ấm' : 'Đang tắt';
+      }
+    });
+  });
+  document.getElementById('focus-volume')?.addEventListener('input', (e) => {
+    focusAudio.setVolume(e.target.value);
+  });
   document.getElementById('lightbox')?.addEventListener('click', (e) => {
     if (e.target.id === 'lightbox') closeLightbox();
   });

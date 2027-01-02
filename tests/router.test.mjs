@@ -30,7 +30,7 @@ test('parseRouteHash resolves home and empty hash', () => {
 });
 
 test('parseRouteHash resolves valid top-level routes', () => {
-  for (const route of ['subjects', 'planner', 'mistakes', 'history', 'quiz', 'results']) {
+  for (const route of ['subjects', 'atlas', 'planner', 'mistakes', 'history', 'quiz', 'results']) {
     const res = parseRouteHash(`#${route}`, SUBJECT_IDS);
     assert.equal(res.view, route);
     assert.equal(res.subjectId, null);

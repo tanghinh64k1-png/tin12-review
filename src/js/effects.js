@@ -71,7 +71,7 @@ export function initChapterThemeSync() {
   return () => {};
 }
 
-export function runViewTransition(updateDom) {
+export function runViewTransition(updateDom, { onBefore, onAfter } = {}) {
   if (typeof updateDom !== 'function') return false;
   if (
     isReducedMotion() ||
@@ -82,10 +82,12 @@ export function runViewTransition(updateDom) {
     return false;
   }
   try {
-    document.startViewTransition(() => {
+    onBefore?.();
+    const vt = document.startViewTransition(() => {
       updateDom();
+      onAfter?.();
     });
-    return true;
+    return vt || true;
   } catch {
     updateDom();
     return false;
