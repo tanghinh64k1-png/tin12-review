@@ -4880,8 +4880,25 @@ function initPlatformFeatures() {
       onNeedRefresh() {
         const banner = document.getElementById('pwa-update-banner');
         const refreshBtn = document.getElementById('btn-pwa-refresh');
+        const dismissBtn = document.getElementById('btn-pwa-dismiss');
         if (banner) banner.hidden = false;
-        refreshBtn?.addEventListener('click', () => updateSW(true), { once: true });
+        dismissBtn?.addEventListener(
+          'click',
+          () => {
+            if (banner) banner.hidden = true;
+          },
+          { once: true }
+        );
+        refreshBtn?.addEventListener(
+          'click',
+          () => {
+            refreshBtn.disabled = true;
+            refreshBtn.textContent = 'Đang cập nhật...';
+            Promise.resolve(updateSW(true)).catch(() => {});
+            setTimeout(() => window.location.reload(), 1500);
+          },
+          { once: true }
+        );
       },
       onOfflineReady() {
         showToast('Ứng dụng đã sẵn sàng dùng ngoại tuyến (offline).');

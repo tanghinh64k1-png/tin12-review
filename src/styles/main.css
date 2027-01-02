@@ -6536,6 +6536,10 @@ dialog.app-dialog[open] {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
+.pwa-update-banner[hidden] {
+  display: none !important;
+}
+
 /* ===== B3-B6: BOOK TRANSITION, SHELF SHADER, ATLAS & FOCUS STUDIO ===== */
 ::view-transition-group(active-book-cover) {
   animation-duration: 460ms;
