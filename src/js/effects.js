@@ -1,8 +1,5 @@
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
-
-gsap.registerPlugin(ScrollTrigger);
 
 let lenisInstance = null;
 let scrollHandler = null;
@@ -33,7 +30,6 @@ export function initSmoothScroll(onScroll) {
   });
 
   lenisInstance.on('scroll', (e) => {
-    ScrollTrigger.update();
     if (typeof scrollHandler === 'function') scrollHandler(e);
   });
 
@@ -69,9 +65,7 @@ export function scrollToSelector(selector) {
   }
 }
 
-export function refreshScrollTrigger() {
-  ScrollTrigger.refresh();
-}
+export function refreshScrollTrigger() {}
 
 export function initChapterThemeSync() {
   return () => {};

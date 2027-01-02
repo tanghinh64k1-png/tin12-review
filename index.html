@@ -32,9 +32,8 @@
             </defs>
           </svg>
           <span class="brand-wordmark">
-            <span class="brand-name">MTHONG STUDY</span>
-            <span class="brand-sep" aria-hidden="true">·</span>
-            <span class="brand-edition">LỚP 12</span>
+            <span class="brand-name">Mthong Study</span>
+            <span class="brand-edition">Lớp 12</span>
           </span>
         </button>
 
@@ -68,7 +67,7 @@
       hidden
     >
       <div class="drawer-head">
-        <span class="drawer-kicker">MTHONG STUDY · LỚP 12</span>
+        <span class="drawer-kicker">Mthong Study · Lớp 12</span>
         <button class="drawer-close" id="btn-menu-close" type="button" aria-label="Đóng menu">×</button>
       </div>
 
@@ -90,7 +89,7 @@
           <span>Lịch sử làm bài</span>
         </button>
         <button class="drawer-link" id="btn-open-backup" type="button">
-          <span>Sao lưu JSON</span>
+          <span>Sao lưu dữ liệu</span>
         </button>
       </nav>
 
@@ -102,7 +101,7 @@
       </div>
 
       <div class="drawer-foot">
-        <span>Lưu cục bộ trên trình duyệt</span>
+        <span>Dữ liệu chỉ lưu trên máy này — hãy sao lưu định kỳ</span>
         <span id="drawer-total-questions">385 câu hỏi</span>
       </div>
     </aside>
@@ -151,8 +150,8 @@
               <div class="gallery-footer-links">
                 <button type="button" class="footer-link-btn" data-nav="subjects">9 Môn học</button>
                 <button type="button" class="footer-link-btn" data-nav="mistakes">Ôn câu sai</button>
-                <button type="button" class="footer-link-btn" data-nav="history">Lịch sử</button>
-                <button type="button" class="footer-link-btn" id="btn-footer-backup">Sao lưu JSON</button>
+                <button type="button" class="footer-link-btn" data-nav="history">Lịch sử làm bài</button>
+                <button type="button" class="footer-link-btn" id="btn-footer-backup">Sao lưu dữ liệu</button>
               </div>
             </footer>
           </div>
@@ -181,31 +180,40 @@
               <!-- Rendered dynamically -->
             </div>
             <div class="planner-dial-stage" id="planner-dial-stage">
-              <canvas
+              <div
                 id="planner-dial-canvas"
-                aria-label="Vòng xoay cơ khí 7 ngày từ Thứ 2 đến Chủ nhật"
-              ></canvas>
+                class="planner-dial-ring"
+                aria-label="Vòng tiến độ 7 ngày từ Thứ 2 đến Chủ nhật"
+              ></div>
               <div class="planner-dial-readout" id="planner-dial-readout" aria-live="polite">
                 <!-- Rendered dynamically -->
               </div>
             </div>
           </div>
           <!-- Smart Vietnamese Natural-Language Command Bar -->
-          <section class="planner-smart-bar" id="planner-smart-bar" aria-label="Nhập lịch thông minh bằng tiếng Việt">
+          <section class="planner-smart-bar" id="planner-smart-bar" aria-label="Thêm nhanh nhiệm vụ bằng tiếng Việt">
             <form class="planner-smart-form" id="planner-smart-form">
               <span class="planner-smart-icon" aria-hidden="true">✦</span>
               <input
                 type="text"
                 id="planner-smart-input"
                 class="planner-smart-input"
-                placeholder="Gõ: T2 4h30 học toán hàng tuần, T7 7h nộp văn..."
+                placeholder="VD: Học Toán 30 phút, lặp hằng tuần"
                 autocomplete="off"
               />
               <button type="submit" id="planner-smart-submit" class="planner-smart-submit">
-                Thêm tự động
+                Thêm nhanh
               </button>
             </form>
             <div class="planner-smart-preview" id="planner-smart-preview" aria-live="polite" hidden></div>
+            <details class="planner-smart-tips">
+              <summary>Xem cách gõ nhanh</summary>
+              <p>
+                Ví dụ: <code>T2 4h30 học Toán hàng tuần, T7 7h nộp Văn</code> ·
+                <code>T2, T4, T6 19h30 ôn Tin học; ngày mai 8h làm đề Tiếng Anh</code> ·
+                <code>Hằng ngày 6h30 ôn từ vựng</code>
+              </p>
+            </details>
           </section>
           <div id="planner-content">
             <!-- Rendered dynamically -->
@@ -221,7 +229,7 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
               </svg>
-              <span>Thoát</span>
+              <span>Rời bài</span>
             </button>
 
             <div class="quiz-meta">
@@ -239,7 +247,7 @@
                 </svg>
                 <span id="quiz-timer-text">00:00</span>
               </div>
-              <button class="btn-submit-sm" id="btn-finish-quiz" type="button">Nộp bài</button>
+              <button class="btn-submit-sm" id="btn-finish-quiz" type="button" disabled>Nộp bài</button>
             </div>
           </div>
 
@@ -264,8 +272,8 @@
                 >
                   Bảng câu
                 </button>
-                <div class="shortcut-hint" aria-hidden="true">
-                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn, <kbd>Enter</kbd> / <kbd>←</kbd> <kbd>→</kbd> chuyển câu
+                <div class="shortcut-hint" id="quiz-shortcut-hint" aria-hidden="true">
+                  <kbd>1–4</kbd> / <kbd>A–D</kbd> chọn · <kbd>←</kbd> <kbd>→</kbd> chuyển câu
                 </div>
                 <button class="btn-primary" id="btn-next-q" type="button">Câu tiếp</button>
               </div>
@@ -329,7 +337,7 @@
         <button class="dialog-close-btn" id="backup-dialog-close" type="button" aria-label="Đóng">×</button>
       </div>
       <p class="app-dialog-message">
-        Toàn bộ lịch tuần, câu hỏi tự thêm, danh sách câu sai và lịch sử làm bài được lưu trực tiếp trên trình duyệt này. Xuất file <code>.json</code> để chuyển sang thiết bị khác hoặc dự phòng an toàn.
+        Dữ liệu chỉ lưu trên máy này — hãy sao lưu định kỳ bằng file <code>.json</code> để chuyển sang thiết bị khác hoặc tránh mất dữ liệu khi xóa bộ nhớ trình duyệt.
       </p>
       <div class="backup-stats" id="backup-stats"></div>
       <div class="backup-actions-grid">

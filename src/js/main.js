@@ -389,10 +389,12 @@ function openNavDrawer() {
   const drawer = document.getElementById('nav-drawer');
   const backdrop = document.getElementById('drawer-backdrop');
   const toggleBtn = document.getElementById('btn-menu-open');
+  const mainEl = document.getElementById('app-main');
   if (!drawer || !backdrop) return;
   renderDrawerSubjects();
   updateBadges();
   state.drawerOpen = true;
+  if (mainEl) mainEl.inert = true;
   backdrop.hidden = false;
   drawer.hidden = false;
   requestAnimationFrame(() => drawer.classList.add('is-open'));
@@ -400,26 +402,32 @@ function openNavDrawer() {
   document.getElementById('btn-menu-close')?.focus();
 }
 
-function closeNavDrawer() {
+function closeNavDrawer({ restoreFocus = true } = {}) {
   const drawer = document.getElementById('nav-drawer');
   const backdrop = document.getElementById('drawer-backdrop');
   const toggleBtn = document.getElementById('btn-menu-open');
+  const mainEl = document.getElementById('app-main');
   if (!drawer || !backdrop) return;
+  const wasOpen = state.drawerOpen;
   state.drawerOpen = false;
+  if (mainEl) mainEl.inert = false;
   drawer.classList.remove('is-open');
   backdrop.hidden = true;
   toggleBtn?.setAttribute('aria-expanded', 'false');
   setTimeout(() => {
     if (!state.drawerOpen) drawer.hidden = true;
   }, 280);
+  if (wasOpen && restoreFocus) {
+    toggleBtn?.focus();
+  }
 }
 
 async function confirmLeaveQuizIfNeeded() {
   if (state.view === 'quiz' && state.session && !state.session.isSubmitted) {
     const ok = await askConfirm({
-      title: 'Thoát khỏi bài đang làm?',
-      message: 'Tiến độ của lượt này sẽ không được lưu vào lịch sử điểm.',
-      confirmLabel: 'Thoát',
+      title: 'Rời bài đang làm?',
+      message: 'Bài đang làm sẽ không được lưu vào lịch sử làm bài.',
+      confirmLabel: 'Rời bài',
       cancelLabel: 'Làm tiếp',
       danger: true,
     });
@@ -507,22 +515,14 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
     siteHeader.classList.toggle('is-workspace', !isHome);
   }
 
-  // Contextual Header CTA
+  // Stable Header CTA — ALWAYS labeled "Lịch tuần" (never morphs into back button)
   const headerCta = document.getElementById('btn-nav-planner');
   if (headerCta) {
-    if (isHome) {
-      headerCta.textContent = 'Lịch tuần';
-      headerCta.classList.remove('is-subtle');
-      headerCta.dataset.headerAction = 'planner';
-    } else if (nextView === 'planner') {
-      headerCta.textContent = '← Về kệ sách';
-      headerCta.classList.add('is-subtle');
-      headerCta.dataset.headerAction = 'home';
-    } else {
-      headerCta.textContent = 'Lịch tuần';
-      headerCta.classList.add('is-subtle');
-      headerCta.dataset.headerAction = 'planner';
-    }
+    headerCta.textContent = 'Lịch tuần';
+    headerCta.classList.toggle('is-subtle', !isHome && nextView !== 'planner');
+    headerCta.classList.toggle('is-active', nextView === 'planner');
+    headerCta.setAttribute('aria-current', nextView === 'planner' ? 'page' : 'false');
+    headerCta.dataset.headerAction = 'planner';
   }
 
   const nextHash = nextView === 'subject' ? `#subject/${state.activeSubjectId}` : `#${nextView}`;
@@ -700,15 +700,10 @@ function renderShelfUnit(unitId, rowId, items) {
   labelsRow.innerHTML = items
     .map(
       (item) => `
-      <button
-        type="button"
-        class="shelf-label-btn"
-        data-shelf-target="${item.target}"
-        ${item.subjectId ? `data-shelf-subject="${item.subjectId}"` : ''}
-      >
+      <div class="shelf-label-btn" aria-hidden="true">
         <span class="shelf-label-name">${escapeHtml(item.shortTitle)}</span>
         <span class="shelf-label-meta">${escapeHtml(item.meta)}</span>
-      </button>
+      </div>
     `
     )
     .join('');
@@ -1058,6 +1053,10 @@ function getLessonTopicLabel(subject, lesson) {
     if (n === 13) return 'Chủ đề F · Định dạng CSS';
     return 'Tin học 12';
   }
+  const code = String(lesson?.code || '');
+  if (/^chương/i.test(code)) {
+    return subject?.shortName || 'Lớp 12';
+  }
   return `${subject?.shortName || 'Môn'} · Chương ${lesson?.number ?? ''}`.trim();
 }
 
@@ -1087,6 +1086,11 @@ function renderSubjectWorkspaceView() {
           type: state.composer.type,
           level: state.composer.level,
         });
+
+  // Keep composer count synced so a count > pool.length is never stuck active (L-03)
+  if (state.composer.count !== 'all' && parseInt(state.composer.count, 10) > pool.length) {
+    state.composer.count = 'all';
+  }
 
   const desired =
     state.composer.count === 'all'
@@ -1154,7 +1158,7 @@ function renderSubjectWorkspaceView() {
 
         <div class="workspace-hero-dock">
           <div class="workspace-dock-btns">
-            <button class="btn-primary" id="btn-ws-quick-exam" type="button">Thi thử nhanh</button>
+            <button class="btn-secondary" id="btn-ws-quick-exam" type="button">Thi thử toàn môn</button>
             <button class="btn-secondary" id="btn-ws-add-q" type="button">+ Thêm câu hỏi</button>
           </div>
           <div class="workspace-dock-progress">
@@ -1273,11 +1277,12 @@ function renderSubjectWorkspaceView() {
           <div class="control-group">
             <label class="control-label">Số lượng câu</label>
             <div class="segmented">
-              <button class="seg-btn ${state.composer.count === '10' ? 'is-active' : ''}" data-ws-filter="count" data-value="10" type="button">10</button>
-              <button class="seg-btn ${state.composer.count === '20' ? 'is-active' : ''}" data-ws-filter="count" data-value="20" type="button">20</button>
-              <button class="seg-btn ${state.composer.count === '40' ? 'is-active' : ''}" data-ws-filter="count" data-value="40" type="button">40</button>
+              <button class="seg-btn ${state.composer.count === '10' ? 'is-active' : ''}" data-ws-filter="count" data-value="10" type="button" ${pool.length < 10 ? 'disabled' : ''}>10</button>
+              <button class="seg-btn ${state.composer.count === '20' ? 'is-active' : ''}" data-ws-filter="count" data-value="20" type="button" ${pool.length < 20 ? 'disabled' : ''}>20</button>
+              <button class="seg-btn ${state.composer.count === '40' ? 'is-active' : ''}" data-ws-filter="count" data-value="40" type="button" ${pool.length < 40 ? 'disabled' : ''}>40</button>
               <button class="seg-btn ${state.composer.count === 'all' ? 'is-active' : ''}" data-ws-filter="count" data-value="all" type="button">Tất cả</button>
             </div>
+            <span class="control-helper">Tối đa ${pool.length} câu phù hợp</span>
           </div>
         </div>
 
@@ -1374,7 +1379,7 @@ function renderSubjectWorkspaceView() {
       count: '20',
       shuffleQuestions: true,
       shuffleOptions: true,
-      title: `Thi thử nhanh · ${subject.name}`,
+      title: `Thi thử toàn môn · ${subject.name}`,
     });
   });
 
@@ -1844,7 +1849,7 @@ function renderPlannerView() {
         <span class="planner-dial-readout-dot" aria-hidden="true"></span>
         <span>${selectedDay.label} · ${selectedDay.dateLabel} — ${selectedStat.doneCount}/${selectedStat.totalCount} việc</span>
       </span>
-      <span class="planner-dial-readout-hint">Bấm mặt số để chọn ngày</span>
+      <span class="planner-dial-readout-hint">Bấm vòng để chọn ngày</span>
     `;
   }
 
@@ -2409,6 +2414,10 @@ function updateProgressBar() {
   if (mobPalBtn) {
     mobPalBtn.textContent = `Bảng câu (${s.currentIndex + 1}/${s.items.length})`;
   }
+  const finishBtn = document.getElementById('btn-finish-quiz');
+  if (finishBtn) {
+    finishBtn.disabled = answeredCount === 0;
+  }
 }
 
 function renderPalette() {
@@ -2611,6 +2620,14 @@ function renderCurrentQuestion(shakeOnWrong = false) {
   document.getElementById('btn-prev-q').disabled = s.currentIndex === 0;
   const nextBtn = document.getElementById('btn-next-q');
   nextBtn.textContent = s.currentIndex === s.items.length - 1 ? 'Nộp bài' : 'Câu tiếp';
+
+  const shortcutHint = document.getElementById('quiz-shortcut-hint');
+  if (shortcutHint) {
+    shortcutHint.innerHTML =
+      item.type === 'mcq'
+        ? '<kbd>1–4</kbd> / <kbd>A–D</kbd> chọn · <kbd>←</kbd> <kbd>→</kbd> chuyển câu'
+        : '<kbd>←</kbd> <kbd>→</kbd> chuyển câu · <kbd>Enter</kbd> tiếp';
+  }
 
   card.classList.remove('shake');
   if (shakeOnWrong) {
@@ -3517,11 +3534,34 @@ function bindEvents() {
     }
   });
 
-  // Add Question Dialog wiring
+  // Add Question Dialog wiring with unsaved-draft confirmation (U-12)
   const aqDialog = document.getElementById('add-question-dialog');
-  document.getElementById('add-q-close')?.addEventListener('click', () => aqDialog?.close());
-  document.getElementById('aq-cancel-btn')?.addEventListener('click', () => aqDialog?.close());
-  document.getElementById('aq-bulk-cancel')?.addEventListener('click', () => aqDialog?.close());
+  const tryCloseAqDialog = async () => {
+    const stemVal = document.getElementById('aq-stem')?.value.trim() || '';
+    const bulkVal = document.getElementById('aq-bulk-json')?.value.trim() || '';
+    if (stemVal || bulkVal) {
+      const ok = await askConfirm({
+        title: 'Bỏ nội dung đang nhập?',
+        message: 'Câu hỏi bạn đang soạn chưa được lưu và sẽ bị mất nếu đóng hộp thoại.',
+        confirmLabel: 'Đóng bỏ nháp',
+        cancelLabel: 'Tiếp tục soạn',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    aqDialog?.close();
+  };
+  document.getElementById('add-q-close')?.addEventListener('click', tryCloseAqDialog);
+  document.getElementById('aq-cancel-btn')?.addEventListener('click', tryCloseAqDialog);
+  document.getElementById('aq-bulk-cancel')?.addEventListener('click', tryCloseAqDialog);
+  aqDialog?.addEventListener('cancel', (e) => {
+    const stemVal = document.getElementById('aq-stem')?.value.trim() || '';
+    const bulkVal = document.getElementById('aq-bulk-json')?.value.trim() || '';
+    if (stemVal || bulkVal) {
+      e.preventDefault();
+      tryCloseAqDialog();
+    }
+  });
 
   document.querySelectorAll('[data-aq-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchAddQTab(btn.dataset.aqTab));
@@ -3908,11 +3948,31 @@ function renderSmartSchedulePreview() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (state.drawerOpen) {
-        closeNavDrawer();
+    if (state.drawerOpen) {
+      const drawer = document.getElementById('nav-drawer');
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeNavDrawer({ restoreFocus: true });
         return;
       }
+      if (e.key === 'Tab' && drawer) {
+        const focusables = [
+          ...drawer.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+        ].filter((el) => !el.disabled && el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
       closeLightbox();
       return;
     }
