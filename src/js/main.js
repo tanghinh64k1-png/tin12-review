@@ -75,6 +75,7 @@ import {
   animateShelfEntrance,
   bindBookTilt,
   bindMagneticButtons,
+  runViewTransition,
 } from './effects.js';
 import { initPlannerDial } from './plannerScene.js';
 import {
@@ -510,7 +511,15 @@ function parseHash() {
 }
 
 function navigateToView(nextView, opts = {}) {
-  switchView(nextView, opts);
+  const prevView = state.view;
+  const shouldTransition =
+    (prevView === 'home' && nextView === 'subject') ||
+    (prevView === 'subject' && nextView === 'home');
+  if (shouldTransition) {
+    runViewTransition(() => switchView(nextView, opts));
+  } else {
+    switchView(nextView, opts);
+  }
 }
 
 function switchView(nextView, { subjectId = null, pushHash = true } = {}) {

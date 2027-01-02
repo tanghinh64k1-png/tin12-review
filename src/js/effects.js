@@ -71,6 +71,27 @@ export function initChapterThemeSync() {
   return () => {};
 }
 
+export function runViewTransition(updateDom) {
+  if (typeof updateDom !== 'function') return false;
+  if (
+    isReducedMotion() ||
+    typeof document === 'undefined' ||
+    typeof document.startViewTransition !== 'function'
+  ) {
+    updateDom();
+    return false;
+  }
+  try {
+    document.startViewTransition(() => {
+      updateDom();
+    });
+    return true;
+  } catch {
+    updateDom();
+    return false;
+  }
+}
+
 export function animateViewSwap(viewEl) {
   if (!viewEl || isReducedMotion()) return;
   gsap.killTweensOf(viewEl);
@@ -124,6 +145,8 @@ export function bindBookTilt() {
   bookTiltBound = true;
 
   let activeBook = null;
+  let rafId = null;
+  let pendingMove = null;
 
   const resetBook = (book) => {
     if (!book) return;
@@ -134,15 +157,11 @@ export function bindBookTilt() {
     book.classList.remove('is-tilting');
   };
 
-  document.addEventListener('pointermove', (e) => {
-    const book = e.target.closest('.shelf-book');
-    if (!book) {
-      if (activeBook) {
-        resetBook(activeBook);
-        activeBook = null;
-      }
-      return;
-    }
+  const flushTilt = () => {
+    rafId = null;
+    if (!pendingMove) return;
+    const { book, clientX, clientY } = pendingMove;
+    pendingMove = null;
 
     if (activeBook && activeBook !== book) {
       resetBook(activeBook);
@@ -150,8 +169,8 @@ export function bindBookTilt() {
     activeBook = book;
 
     const rect = book.getBoundingClientRect();
-    const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const nx = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.min(1, Math.max(0, (clientY - rect.top) / Math.max(1, rect.height)));
 
     const rotateY = (nx - 0.5) * 14;
     const rotateX = (0.5 - ny) * 8;
@@ -161,18 +180,45 @@ export function bindBookTilt() {
     book.style.setProperty('--rx', `${rotateX.toFixed(2)}deg`);
     book.style.setProperty('--gx', `${(nx * 100).toFixed(1)}%`);
     book.style.setProperty('--gy', `${(ny * 100).toFixed(1)}%`);
+  };
+
+  document.addEventListener('pointermove', (e) => {
+    const book = e.target.closest('.shelf-book');
+    if (!book) {
+      pendingMove = null;
+      if (activeBook) {
+        resetBook(activeBook);
+        activeBook = null;
+      }
+      return;
+    }
+
+    pendingMove = { book, clientX: e.clientX, clientY: e.clientY };
+    if (rafId === null) {
+      rafId = requestAnimationFrame(flushTilt);
+    }
   });
 
-  document.addEventListener('pointerleave', () => {
+  const clearActive = () => {
+    pendingMove = null;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     if (activeBook) {
       resetBook(activeBook);
       activeBook = null;
     }
-  });
+  };
+
+  document.addEventListener('pointerleave', clearActive);
+  document.addEventListener('pointercancel', clearActive);
+  window.addEventListener('blur', clearActive);
 
   document.addEventListener('pointerout', (e) => {
     const book = e.target.closest('.shelf-book');
     if (!book || book.contains(e.relatedTarget)) return;
+    pendingMove = null;
     resetBook(book);
     if (activeBook === book) activeBook = null;
   });
