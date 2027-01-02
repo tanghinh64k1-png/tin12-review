@@ -59,7 +59,8 @@ test('exportAllData / importAllData round-trip works and strips untrusted fields
   addCustomQuestion(validMcq('custom-1'));
 
   const backup = exportAllData();
-  assert.equal(backup.version, 1);
+  assert.equal(backup.version, 2);
+  assert.equal(backup.schemaVersion, 2);
   assert.equal(backup.customQuestions[0].tableHtml, null);
   assert.deepEqual(backup.customQuestions[0].images, ['./images/questions/image1.png']);
 

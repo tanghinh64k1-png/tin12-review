@@ -1,4 +1,9 @@
 import { isSafeImageUrl, sanitizeLevel, MAX_BULK_QUESTIONS } from './security.js';
+import {
+  DEFAULT_DESIRED_RETENTION,
+  clampRetention,
+  migrateLegacySrsCard,
+} from './srs.js';
 
 const KEYS = {
   WRONG: 'tin12_wrong_ids_v1',
@@ -19,6 +24,7 @@ const DEFAULT_PREFS = {
   shuffleQuestions: true,
   shuffleOptions: true,
   soundFx: false,
+  desiredRetention: DEFAULT_DESIRED_RETENTION,
 };
 
 function isPlainObject(value) {
@@ -132,11 +138,18 @@ export function clearHistory() {
 
 export function getPrefs() {
   const saved = readJson(KEYS.PREFS, DEFAULT_PREFS);
-  return isPlainObject(saved) ? { ...DEFAULT_PREFS, ...saved } : { ...DEFAULT_PREFS };
+  if (!isPlainObject(saved)) return { ...DEFAULT_PREFS };
+  return {
+    ...DEFAULT_PREFS,
+    ...saved,
+    desiredRetention: clampRetention(saved.desiredRetention ?? DEFAULT_DESIRED_RETENTION),
+  };
 }
 
 export function savePrefs(prefs) {
-  writeJson(KEYS.PREFS, isPlainObject(prefs) ? { ...DEFAULT_PREFS, ...prefs } : { ...DEFAULT_PREFS });
+  const merged = isPlainObject(prefs) ? { ...DEFAULT_PREFS, ...prefs } : { ...DEFAULT_PREFS };
+  merged.desiredRetention = clampRetention(merged.desiredRetention ?? DEFAULT_DESIRED_RETENTION);
+  writeJson(KEYS.PREFS, merged);
 }
 
 export function formatTimeAgo(isoString) {
@@ -427,10 +440,8 @@ export function deleteTask(id) {
 }
 
 // ---------------------------------------------------------------------------
-// Spaced Repetition (SRS) storage (mthong_srs_cards_v1)
+// Spaced Repetition (FSRS-6) storage (mthong_srs_cards_v1)
 // ---------------------------------------------------------------------------
-
-const VALID_SRS_RATINGS = new Set(['again', 'hard', 'good', 'easy']);
 
 function normalizeSrsCard(questionId, raw) {
   if (!isPlainObject(raw)) return null;
@@ -441,30 +452,7 @@ function normalizeSrsCard(questionId, raw) {
         ? raw.questionId.trim()
         : '';
   if (!qid) return null;
-  if (typeof raw.dueDate !== 'string' || !DATE_KEY_RE.test(raw.dueDate.trim())) return null;
-
-  const boxNum = Number(raw.box);
-  const intervalNum = Number(raw.intervalDays);
-  const correctNum = Number(raw.correctCount);
-  const wrongNum = Number(raw.wrongCount);
-
-  return {
-    questionId: qid,
-    box: Number.isFinite(boxNum) ? Math.max(0, Math.min(5, Math.trunc(boxNum))) : 0,
-    intervalDays: Number.isFinite(intervalNum) ? Math.max(0, Math.trunc(intervalNum)) : 0,
-    dueDate: raw.dueDate.trim(),
-    lastReviewedAt:
-      typeof raw.lastReviewedAt === 'string' && raw.lastReviewedAt.trim()
-        ? raw.lastReviewedAt.trim()
-        : null,
-    lastRating:
-      typeof raw.lastRating === 'string' && VALID_SRS_RATINGS.has(raw.lastRating)
-        ? raw.lastRating
-        : null,
-    correctCount: Number.isFinite(correctNum) ? Math.max(0, Math.trunc(correctNum)) : 0,
-    wrongCount: Number.isFinite(wrongNum) ? Math.max(0, Math.trunc(wrongNum)) : 0,
-    suspended: Boolean(raw.suspended),
-  };
+  return migrateLegacySrsCard({ ...raw, questionId: qid });
 }
 
 export function getSrsCards() {
@@ -511,7 +499,8 @@ export function deleteSrsCard(questionId) {
 
 export function exportAllData() {
   return {
-    version: 1,
+    version: 2,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     wrongIds: getWrongIds(),
     lessonStats: getLessonStats(),
@@ -528,8 +517,9 @@ export function importAllData(payload) {
     return { ok: false, error: 'Dữ liệu sao lưu không hợp lệ (cần là một đối tượng JSON).' };
   }
 
-  if (payload.version !== undefined && payload.version !== 1) {
-    return { ok: false, error: `Phiên bản sao lưu không được hỗ trợ: ${String(payload.version)}.` };
+  const ver = payload.version ?? payload.schemaVersion;
+  if (ver !== undefined && ver !== 1 && ver !== 2) {
+    return { ok: false, error: `Phiên bản sao lưu không được hỗ trợ: ${String(ver)}.` };
   }
 
   const recognizedKeys = [

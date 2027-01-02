@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SRS_INTERVALS,
+  FSRS_ALGORITHM,
   toLocalDateKey,
   addDaysToDateKey,
   diffDays,
   createSrsCard,
+  migrateLegacySrsCard,
+  inferRatingFromAttempt,
   previewRatingIntervals,
   rateSrsCard,
   recordSrsOutcome,
   migrateWrongIdsToSrs,
   rescheduleSrsCard,
   setSrsCardSuspended,
+  getCardRetrievability,
+  buildForgettingCurvePoints,
   getDueSrsCards,
   getUpcomingSrsCards,
   explainSrsCard,
@@ -34,12 +38,10 @@ function createMemoryStorage() {
 }
 
 globalThis.localStorage = createMemoryStorage();
-const { getSrsCards, saveSrsCards, exportAllData, importAllData, setWrongIds } = await import(
-  '../src/js/storage.js'
-);
+const { getSrsCards, saveSrsCards, getPrefs, savePrefs, exportAllData, importAllData, setWrongIds } =
+  await import('../src/js/storage.js');
 
-test('SRS date helpers handle year boundary, leap year, and local midnight safely', () => {
-  assert.deepEqual(SRS_INTERVALS, [0, 1, 3, 7, 14, 30]);
+test('FSRS-6 date helpers handle year boundary, leap year, and local midnight safely', () => {
   assert.equal(addDaysToDateKey('2026-12-31', 1), '2027-01-01');
   assert.equal(addDaysToDateKey('2028-02-28', 1), '2028-02-29');
   assert.equal(addDaysToDateKey('2028-02-29', 1), '2028-03-01');
@@ -52,62 +54,96 @@ test('SRS date helpers handle year boundary, leap year, and local midnight safel
   assert.equal(diffDays(toLocalDateKey(lateNight), toLocalDateKey(earlyMorning)), 1);
 });
 
-test('rateSrsCard advances and resets boxes cleanly and caps at 30 days', () => {
-  const today = new Date(2027, 0, 2);
-  let card = createSrsCard('q1', today);
-  assert.deepEqual(previewRatingIntervals(card), { again: 0, hard: 1, good: 1, easy: 3 });
+test('inferRatingFromAttempt derives rating from accuracy and response time', () => {
+  assert.equal(inferRatingFromAttempt({ isCorrect: false, responseMs: 1000, questionType: 'mcq' }), 'again');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 4500, questionType: 'mcq' }), 'easy');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 15000, questionType: 'mcq' }), 'good');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 32000, questionType: 'mcq' }), 'hard');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: null, questionType: 'mcq' }), 'good');
 
-  card = rateSrsCard(card, 'good', today);
-  assert.equal(card.box, 1);
-  assert.equal(card.intervalDays, 1);
-  assert.equal(card.dueDate, '2027-01-03');
-  assert.equal(card.correctCount, 1);
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 18000, questionType: 'truefalse' }), 'easy');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 45000, questionType: 'truefalse' }), 'good');
+  assert.equal(inferRatingFromAttempt({ isCorrect: true, responseMs: 75000, questionType: 'truefalse' }), 'hard');
+});
 
-  card = rateSrsCard(card, 'easy', today);
-  assert.equal(card.box, 3);
-  assert.equal(card.intervalDays, 7);
-  assert.equal(card.dueDate, '2027-01-09');
+test('FSRS-6 rateSrsCard updates stability, difficulty, lapses, and responds to desiredRetention', () => {
+  const now = new Date(2027, 0, 2, 9, 0, 0);
+  const base = createSrsCard('q1', now);
+  assert.equal(base.algorithm, FSRS_ALGORITHM);
 
-  card = rateSrsCard(card, 'easy', today);
-  assert.equal(card.box, 5);
-  assert.equal(card.intervalDays, 30);
+  const easyCard = rateSrsCard(base, 'easy', now, { desiredRetention: 0.9, responseMs: 4000 });
+  assert.ok(easyCard.stability > 0);
+  assert.ok(easyCard.difficulty >= 1 && easyCard.difficulty <= 10);
+  assert.equal(easyCard.reps, 1);
+  assert.equal(easyCard.lapses, 0);
+  assert.equal(easyCard.avgResponseMs, 4000);
 
-  card = rateSrsCard(card, 'hard', today);
-  assert.equal(card.box, 5);
-  assert.equal(card.intervalDays, 1);
+  const previewLowR = previewRatingIntervals(easyCard, new Date(now.getTime() + easyCard.scheduled_days * 86400000), 0.8);
+  const previewHighR = previewRatingIntervals(easyCard, new Date(now.getTime() + easyCard.scheduled_days * 86400000), 0.95);
+  assert.ok(previewLowR.good > previewHighR.good, 'lower desiredRetention should schedule longer interval');
 
-  card = rateSrsCard(card, 'again', today);
-  assert.equal(card.box, 0);
-  assert.equal(card.intervalDays, 0);
-  assert.equal(card.dueDate, '2027-01-02');
-  assert.equal(card.wrongCount, 1);
+  const lapsed = rateSrsCard(easyCard, 'again', new Date(now.getTime() + 5 * 86400000));
+  assert.equal(lapsed.lapses, 1);
+  assert.equal(lapsed.wrongCount, 1);
+});
+
+test('getCardRetrievability and buildForgettingCurvePoints decrease monotonically over time', () => {
+  const now = new Date(2027, 0, 2, 12, 0, 0);
+  const card = rateSrsCard(createSrsCard('q-ret', now), 'easy', now);
+
+  const r1 = getCardRetrievability(card, new Date(now.getTime() + 1 * 86400000));
+  const r10 = getCardRetrievability(card, new Date(now.getTime() + 10 * 86400000));
+  assert.ok(r1 > 0.9 && r1 <= 1);
+  assert.ok(r10 < r1 && r10 > 0);
+
+  const pts = buildForgettingCurvePoints(card.stability, 30);
+  assert.equal(pts.length, 31);
+  assert.equal(pts[0].retention, 1);
+  assert.ok(pts[30].retention < pts[1].retention);
+});
+
+test('migrateLegacySrsCard upgrades Phase-2 box cards to FSRS-6 cleanly', () => {
+  const legacy = {
+    questionId: 'leg-1',
+    box: 2,
+    intervalDays: 3,
+    dueDate: '2027-01-05',
+    correctCount: 2,
+    wrongCount: 1,
+    suspended: false,
+  };
+  const upgraded = migrateLegacySrsCard(legacy);
+  assert.equal(upgraded.algorithm, FSRS_ALGORITHM);
+  assert.equal(upgraded.dueDate, '2027-01-05');
+  assert.equal(upgraded.stability, 3);
+  assert.equal(upgraded.difficulty, 5);
+  assert.equal(upgraded.lapses, 1);
 });
 
 test('recordSrsOutcome only creates new cards on wrong answers and advances existing ones', () => {
-  const today = new Date(2027, 0, 2);
-  const resRightNew = recordSrsOutcome({}, 'known-q', true, today);
+  const today = new Date(2027, 0, 2, 10, 0, 0);
+  const resRightNew = recordSrsOutcome({}, 'known-q', true, today, { responseMs: 3000 });
   assert.equal(resRightNew.changed, false);
   assert.equal(resRightNew.cards['known-q'], undefined);
 
-  const resWrong = recordSrsOutcome({}, 'miss-q', false, today);
+  const resWrong = recordSrsOutcome({}, 'miss-q', false, today, { responseMs: 6000 });
   assert.equal(resWrong.changed, true);
-  assert.equal(resWrong.cards['miss-q'].box, 0);
+  assert.equal(resWrong.inferredRating, 'again');
   assert.equal(resWrong.cards['miss-q'].dueDate, '2027-01-02');
 
-  const resRightExisting = recordSrsOutcome(resWrong.cards, 'miss-q', true, today);
+  const resRightExisting = recordSrsOutcome(resWrong.cards, 'miss-q', true, today, { responseMs: 5000 });
   assert.equal(resRightExisting.changed, true);
-  assert.equal(resRightExisting.cards['miss-q'].box, 1);
-  assert.equal(resRightExisting.cards['miss-q'].dueDate, '2027-01-03');
+  assert.equal(resRightExisting.inferredRating, 'easy');
 });
 
-test('migrateWrongIdsToSrs is idempotent and does not overwrite existing progress', () => {
-  const today = new Date(2027, 0, 2);
+test('migrateWrongIdsToSrs is idempotent and preserves existing FSRS-6 cards', () => {
+  const today = new Date(2027, 0, 2, 10, 0, 0);
   const existing = {
     'q-old': rateSrsCard(createSrsCard('q-old', today), 'easy', today),
   };
   const m1 = migrateWrongIdsToSrs(existing, ['q-old', 'q-new'], today);
   assert.equal(m1.addedCount, 1);
-  assert.equal(m1.cards['q-old'].box, 2);
+  assert.equal(m1.cards['q-old'].reps, 1);
   assert.equal(m1.cards['q-new'].dueDate, '2027-01-02');
 
   const m2 = migrateWrongIdsToSrs(m1.cards, ['q-old', 'q-new'], today);
@@ -115,11 +151,11 @@ test('migrateWrongIdsToSrs is idempotent and does not overwrite existing progres
 });
 
 test('getDueSrsCards sorts overdue first, excludes suspended, and explainSrsCard reads clearly', () => {
-  const today = new Date(2027, 0, 5);
+  const today = new Date(2027, 0, 5, 12, 0, 0);
   const cards = {
-    dueToday: { ...createSrsCard('dueToday', '2027-01-05'), box: 1 },
-    overdue: { ...createSrsCard('overdue', '2027-01-02'), box: 0 },
-    suspended: setSrsCardSuspended(createSrsCard('suspended', '2027-01-01'), true),
+    dueToday: createSrsCard('dueToday', new Date(2027, 0, 5, 8, 0, 0)),
+    overdue: createSrsCard('overdue', new Date(2027, 0, 2, 8, 0, 0)),
+    suspended: setSrsCardSuspended(createSrsCard('suspended', new Date(2027, 0, 1, 8, 0, 0)), true),
     future: rescheduleSrsCard(createSrsCard('future', today), 3, today),
   };
   const validIds = new Set(Object.keys(cards));
@@ -135,32 +171,37 @@ test('getDueSrsCards sorts overdue first, excludes suspended, and explainSrsCard
   assert.match(explainSrsCard(cards.future, today), /Còn 3 ngày/);
 });
 
-test('storage exportAllData / importAllData handles srsCards atomically and keeps legacy compatibility', () => {
+test('storage supports v2 schemaVersion, legacy v1 backup, retention clamping, and atomic rejection', () => {
   localStorage.clear();
+  savePrefs({ ...getPrefs(), desiredRetention: 0.99 });
+  assert.equal(getPrefs().desiredRetention, 0.97);
+
   setWrongIds(['w1']);
-  const card = rateSrsCard(createSrsCard('w1', '2027-01-02'), 'good', '2027-01-02');
+  const card = rateSrsCard(createSrsCard('w1', new Date(2027, 0, 2, 9, 0, 0)), 'easy', new Date(2027, 0, 2, 9, 0, 0));
   saveSrsCards({ w1: card });
 
   const backup = exportAllData();
-  assert.equal(backup.srsCards.w1.dueDate, '2027-01-03');
+  assert.equal(backup.version, 2);
+  assert.equal(backup.schemaVersion, 2);
+  assert.equal(backup.srsCards.w1.algorithm, FSRS_ALGORITHM);
 
-  // Legacy backup without srsCards still succeeds
-  const legacyRes = importAllData({ version: 1, wrongIds: ['legacy-1'] });
-  assert.equal(legacyRes.ok, true);
-
-  // Invalid srsCards fails atomically without overwriting existing srsCards
-  const badRes = importAllData({
+  // Legacy v1 backup with old box card still imports cleanly
+  const legacyRes = importAllData({
     version: 1,
+    wrongIds: ['legacy-1'],
+    srsCards: {
+      'legacy-1': { questionId: 'legacy-1', box: 1, intervalDays: 1, dueDate: '2027-01-03' },
+    },
+  });
+  assert.equal(legacyRes.ok, true);
+  assert.equal(getSrsCards()['legacy-1'].algorithm, FSRS_ALGORITHM);
+
+  // Invalid srsCards fails atomically without overwriting existing state
+  const badRes = importAllData({
+    version: 2,
     wrongIds: ['should-not-write'],
     srsCards: { bad: { dueDate: 'not-a-date' } },
   });
   assert.equal(badRes.ok, false);
-  assert.equal(getSrsCards().w1.dueDate, '2027-01-03');
-
-  // Valid round-trip restores srsCards cleanly
-  localStorage.clear();
-  const okRes = importAllData(backup);
-  assert.equal(okRes.ok, true);
-  assert.equal(okRes.counts.srsCards, 1);
-  assert.equal(getSrsCards().w1.box, 1);
+  assert.equal(getSrsCards()['legacy-1'].dueDate, '2027-01-03');
 });

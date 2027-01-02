@@ -34,6 +34,8 @@ import {
   upsertSrsCard,
 } from './storage.js';
 import {
+  DEFAULT_DESIRED_RETENTION,
+  clampRetention,
   createSrsCard,
   previewRatingIntervals,
   rateSrsCard,
@@ -43,9 +45,12 @@ import {
   setSrsCardSuspended,
   getDueSrsCards,
   getUpcomingSrsCards,
+  getCardRetrievability,
+  buildForgettingCurvePoints,
   explainSrsCard,
   toLocalDateKey,
 } from './srs.js';
+import { buildDailyStudyPlan } from './studyScheduler.js';
 import {
   DAY_META,
   formatDateKey,
@@ -205,6 +210,9 @@ const state = {
     shuffleOptions: prefs.shuffleOptions ?? true,
   },
   homeTodayTab: 'today', // 'today' | 'tomorrow' (mobile tabs)
+  studyBudgetMinutes: 45,
+  questionShownAt: 0,
+  questionShownKey: null,
   plannerViewMode: 'day', // 'day' | 'week'
   plannerSelectedDayIndex: null, // 0..6 (Mon..Sun), initialized to today on first render
   plannerQuickRecurring: false,
@@ -815,7 +823,8 @@ function renderHomeTodayCard() {
   const tomorrowDate = getTomorrowDate();
   const todayKey = formatDateKey(todayDate);
   const tomorrowKey = formatDateKey(tomorrowDate);
-  const dueSrsCount = getDueSrsCards(getSrsCards(), questionsById, todayDate).length;
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const dueSrsCount = getDueSrsCards(getSrsCards(), questionsById, todayDate, desiredRetention).length;
 
   const fmtDM = (d) =>
     `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -834,11 +843,14 @@ function renderHomeTodayCard() {
         <span class="htc-meta">${todayDone}/${todayTasks.length} xong hôm nay · ${recurringCount} lặp tuần</span>
         ${
           dueSrsCount > 0
-            ? `<button type="button" class="htc-srs-pill" id="btn-home-srs-due">${dueSrsCount} câu SRS đến hạn →</button>`
+            ? `<button type="button" class="htc-srs-pill" id="btn-home-srs-due">${dueSrsCount} câu FSRS đến hạn →</button>`
             : ''
         }
       </div>
-      <button type="button" class="btn-secondary" id="btn-home-open-planner">Mở lịch cả tuần →</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn-ghost-sm" id="btn-home-study-plan">Hôm nay học gì?</button>
+        <button type="button" class="btn-secondary" id="btn-home-open-planner">Mở lịch cả tuần →</button>
+      </div>
     </div>
 
     <div class="htc-mobile-tabs" role="tablist" aria-label="Chọn hôm nay hoặc ngày mai">
@@ -899,6 +911,9 @@ function renderHomeTodayCard() {
   `;
 
   document.getElementById('btn-home-open-planner')?.addEventListener('click', () => {
+    navigateToView('planner');
+  });
+  document.getElementById('btn-home-study-plan')?.addEventListener('click', () => {
     navigateToView('planner');
   });
   document.getElementById('btn-home-srs-due')?.addEventListener('click', () => {
@@ -1829,6 +1844,20 @@ function renderPlannerView() {
   const selectedIdx = ensurePlannerSelectedIndex(weekDays);
   const selectedStat = weekStats[selectedIdx];
   const selectedDay = selectedStat.day;
+  const todayObjForPlan = getTodayDate();
+  const todayTasksForPlan = getTasksForDate(tasks, todayObjForPlan);
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const dailyPlan = buildDailyStudyPlan({
+    todayDate: todayObjForPlan,
+    budgetMinutes: state.studyBudgetMinutes,
+    tasks: todayTasksForPlan,
+    srsCards: getSrsCards(),
+    lessonStats: getLessonStats(),
+    allQuestions,
+    subjects: SUBJECTS,
+    history: getHistory(),
+    desiredRetention,
+  });
 
   const tomorrowObj = getTomorrowDate();
   const tomorrowKey = formatDateKey(tomorrowObj);
@@ -2208,7 +2237,70 @@ function renderPlannerView() {
     `;
   }
 
-  container.innerHTML = filmstripHtml + bodyHtml;
+function renderDailyStudyPlanHtml(plan) {
+  const budgets = [20, 30, 45, 60, 90];
+  const blocksHtml = plan.blocks.length
+    ? `<div class="study-plan-blocks">
+        ${plan.blocks
+          .map((b, idx) => {
+            const accent = getPlannerAccent(b.subjectId);
+            const kindLabel =
+              b.kind === 'srs'
+                ? 'FSRS đến hạn'
+                : b.kind === 'weak'
+                  ? 'Củng cố bài yếu'
+                  : 'Khởi động bài mới';
+            return `
+              <div class="study-plan-block" style="--task-accent:${accent}">
+                <div class="study-plan-block-top">
+                  <span class="study-plan-kind ${b.kind === 'srs' ? 'is-srs' : ''}">${kindLabel}</span>
+                  ${b.suggestedTime ? `<span class="planner-time-chip">${escapeHtml(b.suggestedTime)}</span>` : ''}
+                </div>
+                <div class="study-plan-block-title">${escapeHtml(b.title)}</div>
+                <div class="study-plan-block-reason">${escapeHtml(b.reason)}</div>
+                <div class="study-plan-block-foot">
+                  <span class="study-plan-meta">~${b.estimatedMinutes} phút · ${b.questionCount} câu</span>
+                  <button type="button" class="btn-secondary study-plan-start" data-plan-start-idx="${idx}">Học ngay</button>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>`
+    : `<p class="planner-rail-empty">Chưa có đề xuất nào trong khung ${plan.budgetMinutes} phút. Hãy làm thử một bài để hệ thống đo tốc độ và lập lịch!</p>`;
+
+  return `
+    <section class="study-plan-panel" aria-label="Hôm nay học gì">
+      <div class="study-plan-head">
+        <div>
+          <span class="section-kicker">TRỢ LÝ LẬP LỊCH THÔNG MINH (A2)</span>
+          <h3 class="study-plan-title">Hôm nay học gì?</h3>
+          <p class="study-plan-sub">
+            Tối ưu xen kẽ môn theo khung giờ trống · <strong>~${plan.totalMinutes}/${plan.budgetMinutes} phút</strong> (${plan.totalQuestions} câu, tốc độ đo được ~${plan.secPerQuestion}s/câu)
+          </p>
+        </div>
+        <div class="study-plan-actions">
+          <div class="study-budget-chips" role="group" aria-label="Chọn quỹ thời gian học">
+            ${budgets
+              .map(
+                (m) =>
+                  `<button type="button" class="chip-btn ${state.studyBudgetMinutes === m ? 'is-active' : ''}" data-plan-budget="${m}">${m}p</button>`
+              )
+              .join('')}
+          </div>
+          ${
+            plan.blocks.length
+              ? `<button type="button" class="planner-btn-metallic" id="btn-push-plan-to-week">Đẩy vào Lịch tuần</button>`
+              : ''
+          }
+        </div>
+      </div>
+      ${blocksHtml}
+    </section>
+  `;
+}
+
+  container.innerHTML = renderDailyStudyPlanHtml(dailyPlan) + filmstripHtml + bodyHtml;
 
   // Header Events
   document.getElementById('btn-planner-back-home')?.addEventListener('click', () => switchView('home'));
@@ -2221,6 +2313,64 @@ function renderPlannerView() {
       state.plannerViewMode = btn.dataset.pview;
       renderPlannerView();
     });
+  });
+
+  // Daily Study Plan ("Hôm nay học gì?") bindings
+  container.querySelectorAll('[data-plan-budget]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.studyBudgetMinutes = Number(btn.dataset.planBudget) || 45;
+      renderPlannerView();
+    });
+  });
+
+  container.querySelectorAll('[data-plan-start-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.planStartIdx);
+      const block = dailyPlan.blocks[idx];
+      if (!block) return;
+      launchSession({
+        subjectId: block.subjectId || null,
+        mode: 'practice',
+        questionIds: block.questionIds,
+        count: 'all',
+        shuffleQuestions: block.kind !== 'srs',
+        shuffleOptions: state.composer.shuffleOptions,
+        isReviewMistakes: block.kind === 'srs',
+        isSrsReview: block.kind === 'srs',
+        title: block.title,
+      });
+    });
+  });
+
+  document.getElementById('btn-push-plan-to-week')?.addEventListener('click', () => {
+    const todayKey = formatDateKey(todayObjForPlan);
+    const existing = new Set(
+      getTasksForDate(getTasks(), todayObjForPlan).map((t) => `${t.title.trim().toLowerCase()}|${todayKey}`)
+    );
+    let added = 0;
+    for (const block of dailyPlan.blocks) {
+      const sig = `${block.title.trim().toLowerCase()}|${todayKey}`;
+      if (existing.has(sig)) continue;
+      addTask(
+        createTaskObject({
+          title: block.title,
+          time: block.suggestedTime || '',
+          subjectId: block.subjectId || null,
+          recurring: false,
+          date: todayKey,
+          note: `${block.reason} (~${block.estimatedMinutes} phút)`,
+        })
+      );
+      existing.add(sig);
+      added += 1;
+    }
+    syncHomePlannerState();
+    renderPlannerView();
+    showToast(
+      added > 0
+        ? `Đã đẩy ${added} phiên học tối ưu vào Lịch hôm nay.`
+        : 'Các phiên học đề xuất đã có sẵn trong Lịch hôm nay.'
+    );
   });
 
   // Filmstrip Day Selection
@@ -2387,6 +2537,8 @@ function launchSession(config) {
   }
   session.isSrsReview = Boolean(config.isSrsReview);
   session.srsRated = {};
+  session.srsInferred = {};
+  session.responseMs = {};
   state.session = session;
   switchView('quiz');
   renderQuizChrome();
@@ -2426,9 +2578,10 @@ function startMistakesSession({ subjectId = null, lessonId = null } = {}) {
 
 // ===== QUIZ RENDERING =====
 function startSrsSession() {
-  const dueCards = getDueSrsCards(getSrsCards(), questionsById, getTodayDate());
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const dueCards = getDueSrsCards(getSrsCards(), questionsById, getTodayDate(), desiredRetention);
   if (!dueCards.length) {
-    showToast('Hôm nay chưa có câu SRS nào đến hạn.');
+    showToast('Hôm nay chưa có câu FSRS nào đến hạn.');
     return;
   }
   launchSession({
@@ -2440,8 +2593,16 @@ function startSrsSession() {
     shuffleOptions: state.composer.shuffleOptions,
     isReviewMistakes: true,
     isSrsReview: true,
-    title: `Ôn SRS đến hạn (${dueCards.length} câu)`,
+    title: `Ôn FSRS-6 đến hạn (${dueCards.length} câu)`,
   });
+}
+
+function ratingLabelVi(key) {
+  if (key === 'again') return 'Quên';
+  if (key === 'hard') return 'Khó';
+  if (key === 'good') return 'Nhớ';
+  if (key === 'easy') return 'Rất dễ';
+  return '';
 }
 
 function renderSrsRatingBarHtml(session, item) {
@@ -2450,34 +2611,41 @@ function renderSrsRatingBarHtml(session, item) {
   if (!session.isSrsReview && !card) return '';
 
   const todayDate = getTodayDate();
-  const intervals = previewRatingIntervals(card, todayDate);
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const intervals = previewRatingIntervals(card, todayDate, desiredRetention);
   const ratedKey = session.srsRated?.[item.id] || null;
+  const inferred = session.srsInferred?.[item.id] || null;
+  const respMs = session.responseMs?.[item.id] || null;
   const fmtInt = (days) => (days === 0 ? 'Hôm nay' : `${days} ngày`);
 
-  let feedbackHtml = '';
+  let metaText = explainSrsCard(card, todayDate, desiredRetention) || 'Chọn để đặt lịch ôn tiếp';
   if (ratedKey && card) {
     const dueParts = toLocalDateKey(card.dueDate).split('-');
     const dueShort = dueParts.length === 3 ? `${dueParts[2]}/${dueParts[1]}` : card.dueDate;
-    feedbackHtml = `<span class="srs-rated-note">Đã hẹn ôn lại vào ${escapeHtml(dueShort)}</span>`;
+    metaText = `Đã hẹn ôn lại vào ${dueShort}`;
+  } else if (inferred && respMs) {
+    const sec = (respMs / 1000).toFixed(1);
+    const r = getCardRetrievability(card, todayDate, desiredRetention);
+    metaText = `${sec}s · FSRS-6 gợi ý: ${ratingLabelVi(inferred)}${r > 0 ? ` · Nhớ ~${Math.round(r * 100)}%` : ''}`;
   }
 
   return `
-    <div class="srs-rating-bar" role="group" aria-label="Đánh giá mức nhớ SRS">
+    <div class="srs-rating-bar" role="group" aria-label="Đánh giá mức nhớ FSRS-6">
       <div class="srs-rating-head">
-        <span class="srs-rating-label">Đánh giá mức nhớ (SRS)</span>
-        ${feedbackHtml || `<span class="srs-rating-hint">${escapeHtml(explainSrsCard(card, todayDate) || 'Chọn để đặt lịch ôn tiếp')}</span>`}
+        <span class="srs-rating-label">Đánh giá mức nhớ (FSRS-6)</span>
+        <span class="${ratedKey ? 'srs-rated-note' : 'srs-rating-hint'}">${escapeHtml(metaText)}</span>
       </div>
       <div class="srs-rating-grid">
-        <button type="button" class="srs-rate-btn is-again ${ratedKey === 'again' ? 'is-active' : ''}" data-srs-rate="again">
+        <button type="button" class="srs-rate-btn is-again ${ratedKey === 'again' || (!ratedKey && inferred === 'again') ? 'is-active' : ''}" data-srs-rate="again">
           <strong>Quên</strong><span>${fmtInt(intervals.again)}</span>
         </button>
-        <button type="button" class="srs-rate-btn is-hard ${ratedKey === 'hard' ? 'is-active' : ''}" data-srs-rate="hard">
+        <button type="button" class="srs-rate-btn is-hard ${ratedKey === 'hard' || (!ratedKey && inferred === 'hard') ? 'is-active' : ''}" data-srs-rate="hard">
           <strong>Khó</strong><span>${fmtInt(intervals.hard)}</span>
         </button>
-        <button type="button" class="srs-rate-btn is-good ${ratedKey === 'good' ? 'is-active' : ''}" data-srs-rate="good">
+        <button type="button" class="srs-rate-btn is-good ${ratedKey === 'good' || (!ratedKey && inferred === 'good') ? 'is-active' : ''}" data-srs-rate="good">
           <strong>Nhớ</strong><span>${fmtInt(intervals.good)}</span>
         </button>
-        <button type="button" class="srs-rate-btn is-easy ${ratedKey === 'easy' ? 'is-active' : ''}" data-srs-rate="easy">
+        <button type="button" class="srs-rate-btn is-easy ${ratedKey === 'easy' || (!ratedKey && inferred === 'easy') ? 'is-active' : ''}" data-srs-rate="easy">
           <strong>Rất dễ</strong><span>${fmtInt(intervals.easy)}</span>
         </button>
       </div>
@@ -2559,6 +2727,11 @@ function renderCurrentQuestion(shakeOnWrong = false) {
   if (!s || !card) return;
 
   const item = s.items[s.currentIndex];
+  const qKey = `${s.id}:${item.id}`;
+  if (state.questionShownKey !== qKey) {
+    state.questionShownKey = qKey;
+    state.questionShownAt = Date.now();
+  }
   const ans = s.answers[item.id];
   const isPractice = s.mode === 'practice';
   const isChecked = isPractice && Boolean(s.checked[item.id]);
@@ -2760,6 +2933,11 @@ function handleMcqSelect(displayKey) {
   const s = state.session;
   if (!s || s.isSubmitted) return;
   const item = s.items[s.currentIndex];
+  const qKey = `${s.id}:${item.id}`;
+  if (state.questionShownKey !== qKey) {
+    state.questionShownKey = qKey;
+    state.questionShownAt = Date.now();
+  }
   if (item.type !== 'mcq') return;
   if (s.mode === 'practice' && s.checked[item.id]) return;
 
@@ -2772,7 +2950,17 @@ function handleMcqSelect(displayKey) {
     shouldShake = !isCorrect;
     recordQuestionOutcome(item.id, isCorrect, s.isReviewMistakes);
     if (!s.srsRated?.[item.id]) {
-      const srsRes = recordSrsOutcome(getSrsCards(), item.id, isCorrect, getTodayDate());
+      const responseMs = state.questionShownAt > 0 ? Math.max(0, Date.now() - state.questionShownAt) : null;
+      const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+      const srsRes = recordSrsOutcome(getSrsCards(), item.id, isCorrect, new Date(), {
+        responseMs,
+        questionType: item.type,
+        desiredRetention,
+      });
+      if (!s.srsInferred) s.srsInferred = {};
+      if (!s.responseMs) s.responseMs = {};
+      s.srsInferred[item.id] = srsRes.inferredRating;
+      if (responseMs) s.responseMs[item.id] = responseMs;
       if (srsRes.changed) saveSrsCards(srsRes.cards);
     }
     updateBadges();
@@ -2786,6 +2974,11 @@ function handleTfSelect(key, val) {
   const s = state.session;
   if (!s || s.isSubmitted) return;
   const item = s.items[s.currentIndex];
+  const qKey = `${s.id}:${item.id}`;
+  if (state.questionShownKey !== qKey) {
+    state.questionShownKey = qKey;
+    state.questionShownAt = Date.now();
+  }
   if (item.type !== 'truefalse') return;
   if (s.mode === 'practice' && s.checked[item.id]) return;
 
@@ -2801,12 +2994,27 @@ function handleTfCheck() {
   const s = state.session;
   if (!s || s.isSubmitted) return;
   const item = s.items[s.currentIndex];
+  const qKey = `${s.id}:${item.id}`;
+  if (state.questionShownKey !== qKey) {
+    state.questionShownKey = qKey;
+    state.questionShownAt = Date.now();
+  }
   if (item.type !== 'truefalse' || !isQuestionAnswered(item, s.answers[item.id])) return;
   s.checked[item.id] = true;
   const ev = evaluateQuestion(item, s.answers[item.id], true);
   recordQuestionOutcome(item.id, ev.isCorrect, s.isReviewMistakes);
   if (!s.srsRated?.[item.id]) {
-    const srsRes = recordSrsOutcome(getSrsCards(), item.id, ev.isCorrect, getTodayDate());
+    const responseMs = state.questionShownAt > 0 ? Math.max(0, Date.now() - state.questionShownAt) : null;
+    const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+    const srsRes = recordSrsOutcome(getSrsCards(), item.id, ev.isCorrect, new Date(), {
+      responseMs,
+      questionType: item.type,
+      desiredRetention,
+    });
+    if (!s.srsInferred) s.srsInferred = {};
+    if (!s.responseMs) s.responseMs = {};
+    s.srsInferred[item.id] = srsRes.inferredRating;
+    if (responseMs) s.responseMs[item.id] = responseMs;
     if (srsRes.changed) saveSrsCards(srsRes.cards);
   }
   updateBadges();
@@ -3119,24 +3327,87 @@ function renderMistakeDetailBody(q, srsCard = null, todayDate = getTodayDate()) 
   `;
 }
 
-function renderSrsBannerHtml(dueCards, upcomingCards) {
+function renderForgettingCurveSvg(avgStability, desiredRetention) {
+  const days = 30;
+  const points = buildForgettingCurvePoints(avgStability, days, desiredRetention);
+  const w = 260;
+  const h = 92;
+  const padL = 26;
+  const padR = 10;
+  const padT = 10;
+  const padB = 20;
+  const pw = w - padL - padR;
+  const ph = h - padT - padB;
+
+  const toX = (day) => padL + (day / days) * pw;
+  const toY = (r) => padT + (1 - Math.max(0, Math.min(1, r))) * ph;
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(p.day).toFixed(1)} ${toY(p.retention).toFixed(1)}`)
+    .join(' ');
+  const targetY = toY(desiredRetention).toFixed(1);
+
   return `
-    <section class="srs-banner" aria-label="Lịch ôn tập ngắt quãng SRS">
+    <div class="fsrs-curve-wrap">
+      <div class="fsrs-curve-title">Đường cong quên 30 ngày (S ≈ ${Number(avgStability).toFixed(1)} ngày)</div>
+      <svg viewBox="0 0 ${w} ${h}" class="fsrs-curve-svg" role="img" aria-label="Đường cong quên FSRS-6 trong 30 ngày với mục tiêu ghi nhớ ${Math.round(desiredRetention * 100)} phần trăm">
+        <line x1="${padL}" y1="${targetY}" x2="${w - padR}" y2="${targetY}" stroke="rgba(45,212,191,0.55)" stroke-dasharray="4 3" stroke-width="1" />
+        <text x="${padL - 4}" y="${targetY}" text-anchor="end" dominant-baseline="central" fill="#5eead4" font-size="9">${Math.round(desiredRetention * 100)}%</text>
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${h - padB}" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+        <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+        <path d="${linePath}" fill="none" stroke="#e5e7eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="${padL}" y="${h - 6}" fill="#8e95a6" font-size="9">0n</text>
+        <text x="${toX(15).toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="#8e95a6" font-size="9">15n</text>
+        <text x="${w - padR}" y="${h - 6}" text-anchor="end" fill="#8e95a6" font-size="9">30n</text>
+      </svg>
+    </div>
+  `;
+}
+
+function renderSrsBannerHtml(dueCards, upcomingCards, srsMap = {}, todayDate = getTodayDate()) {
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const activeCards = Object.values(srsMap).filter((c) => c && !c.suspended && Number(c.stability) > 0);
+  const avgStability = activeCards.length
+    ? activeCards.reduce((a, c) => a + Number(c.stability), 0) / activeCards.length
+    : 3;
+  const avgRetrievability = activeCards.length
+    ? Math.round(
+        (activeCards.reduce((a, c) => a + getCardRetrievability(c, todayDate, desiredRetention), 0) /
+          activeCards.length) *
+          100
+      )
+    : null;
+  const retentionOptions = [0.8, 0.85, 0.9, 0.95];
+
+  return `
+    <section class="srs-banner" aria-label="Trợ lý trí nhớ FSRS-6">
       <div class="srs-banner-main">
-        <div class="srs-banner-kicker">ÔN TẬP NGẮT QUÃNG (SRS)</div>
+        <div class="srs-banner-kicker">TRỢ LÝ TRÍ NHỚ · FSRS-6 (TS-FSRS)</div>
         <div class="srs-banner-counts">
           <strong>${dueCards.length} câu đến hạn hôm nay</strong>
-          <span>· ${upcomingCards.length} câu hẹn ôn những ngày tới</span>
+          <span>· ${upcomingCards.length} câu hẹn ôn tới${avgRetrievability !== null ? ` · Xác suất nhớ TB: ~${avgRetrievability}%` : ''}</span>
         </div>
         <p class="srs-banner-desc">
-          Lịch ôn tự giãn khoảng cách theo mức nhớ (Hôm nay → 1 → 3 → 7 → 14 → 30 ngày). Bạn có thể tự hoãn hoặc tạm ẩn từng câu.
+          Mỗi câu lưu <code>stability</code>, <code>difficulty</code>, <code>lapses</code> riêng và tự suy rating từ đúng/sai + thời gian phản hồi.
         </p>
+        <div class="fsrs-retention-row" role="group" aria-label="Mục tiêu ghi nhớ FSRS-6">
+          <span class="fsrs-retention-label">Desired retention:</span>
+          ${retentionOptions
+            .map(
+              (r) =>
+                `<button type="button" class="chip-btn ${Math.abs(desiredRetention - r) < 0.01 ? 'is-active' : ''}" data-fsrs-retention="${r}">${Math.round(r * 100)}%</button>`
+            )
+            .join('')}
+        </div>
+        <div style="margin-top:12px">
+          ${
+            dueCards.length > 0
+              ? `<button type="button" class="btn-primary" id="btn-start-srs-due">Ôn FSRS-6 đến hạn (${dueCards.length})</button>`
+              : `<span class="srs-all-clear">Đã hoàn thành lịch hôm nay</span>`
+          }
+        </div>
       </div>
-      ${
-        dueCards.length > 0
-          ? `<button type="button" class="btn-primary" id="btn-start-srs-due">Ôn SRS đến hạn (${dueCards.length})</button>`
-          : `<span class="srs-all-clear">Đã hoàn thành lịch hôm nay</span>`
-      }
+      ${renderForgettingCurveSvg(avgStability, desiredRetention)}
     </section>
   `;
 }
@@ -3148,7 +3419,8 @@ function renderMistakesView() {
 
   const todayDate = getTodayDate();
   const srsMap = getSrsCards();
-  const dueCards = getDueSrsCards(srsMap, questionsById, todayDate);
+  const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+  const dueCards = getDueSrsCards(srsMap, questionsById, todayDate, desiredRetention);
   const upcomingCards = getUpcomingSrsCards(srsMap, questionsById, todayDate);
   const wrongIdsAll = getWrongIds().filter((id) => questionsById.has(id));
   if (!wrongIdsAll.length) {
@@ -3160,7 +3432,7 @@ function renderMistakesView() {
         </div>
         <button class="btn-ghost-sm" type="button" id="btn-mistakes-back">← Về kệ sách</button>
       </div>
-      ${dueCards.length > 0 || upcomingCards.length > 0 ? renderSrsBannerHtml(dueCards, upcomingCards) : ''}
+      ${dueCards.length > 0 || upcomingCards.length > 0 ? renderSrsBannerHtml(dueCards, upcomingCards, srsMap, todayDate) : ''}
       <div class="empty-state">
         <h3>Chưa có câu sai nào</h3>
         <p>Khi bạn làm sai câu hỏi trong chế độ Luyện tập hoặc Thi thử ở bất kỳ môn nào, chúng sẽ tự động được gom lại ở đây.</p>
@@ -3168,6 +3440,14 @@ function renderMistakesView() {
       </div>
     `;
     document.getElementById('btn-start-srs-due')?.addEventListener('click', startSrsSession);
+    container.querySelectorAll('[data-fsrs-retention]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextR = clampRetention(btn.dataset.fsrsRetention);
+        savePrefs({ ...getPrefs(), desiredRetention: nextR });
+        renderMistakesView();
+        showToast(`Đã đặt mục tiêu ghi nhớ FSRS-6: ${Math.round(nextR * 100)}%.`);
+      });
+    });
     document.getElementById('btn-mistakes-home')?.addEventListener('click', () => switchView('home'));
     document.getElementById('btn-mistakes-back')?.addEventListener('click', () => switchView('home'));
     return;
@@ -3220,7 +3500,7 @@ function renderMistakesView() {
       </div>
     </div>
 
-    ${renderSrsBannerHtml(dueCards, upcomingCards)}
+    ${renderSrsBannerHtml(dueCards, upcomingCards, srsMap, todayDate)}
 
     <div class="filter-bar" role="group" aria-label="Lọc câu sai theo môn học">
       <button type="button" class="chip-btn ${state.mistakesSubjectFilter === 'all' ? 'is-active' : ''}" data-mfilter="all">
@@ -3295,6 +3575,15 @@ function renderMistakesView() {
   `;
 
   document.getElementById('btn-start-srs-due')?.addEventListener('click', startSrsSession);
+
+  container.querySelectorAll('[data-fsrs-retention]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextR = clampRetention(btn.dataset.fsrsRetention);
+      savePrefs({ ...getPrefs(), desiredRetention: nextR });
+      renderMistakesView();
+      showToast(`Đã đặt mục tiêu ghi nhớ FSRS-6: ${Math.round(nextR * 100)}%.`);
+    });
+  });
 
   container.querySelectorAll('[data-srs-postpone]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4103,8 +4392,10 @@ function renderSmartSchedulePreview() {
     if (rateBtn && state.session) {
       const item = state.session.items[state.session.currentIndex];
       const rating = rateBtn.dataset.srsRate;
-      const current = getSrsCards()[item.id] || createSrsCard(item.id, getTodayDate());
-      const updated = rateSrsCard(current, rating, getTodayDate());
+      const current = getSrsCards()[item.id] || createSrsCard(item.id, new Date());
+      const desiredRetention = getPrefs().desiredRetention ?? DEFAULT_DESIRED_RETENTION;
+      const responseMs = state.session.responseMs?.[item.id] ?? null;
+      const updated = rateSrsCard(current, rating, new Date(), { desiredRetention, responseMs });
       upsertSrsCard(updated);
       if (!state.session.srsRated) state.session.srsRated = {};
       state.session.srsRated[item.id] = rating;
