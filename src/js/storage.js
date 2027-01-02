@@ -46,11 +46,18 @@ function readJson(key, fallback) {
   }
 }
 
+let storageWriteHook = null;
+
+export function setStorageWriteHook(fn) {
+  storageWriteHook = typeof fn === 'function' ? fn : null;
+}
+
 function writeJson(key, value) {
   const storage = getStorage();
   if (!storage) return false;
   try {
     storage.setItem(key, JSON.stringify(value));
+    if (storageWriteHook) storageWriteHook(key);
     return true;
   } catch {
     // Ignore storage quota errors gracefully

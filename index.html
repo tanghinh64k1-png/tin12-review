@@ -41,7 +41,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -382,6 +382,10 @@
         Dữ liệu chỉ lưu trên máy này — hãy sao lưu định kỳ bằng file <code>.json</code> để chuyển sang thiết bị khác hoặc tránh mất dữ liệu khi xóa bộ nhớ trình duyệt.
       </p>
       <div class="backup-stats" id="backup-stats"></div>
+      <div class="storage-quota-row" id="storage-quota-row">
+        <span id="storage-quota-text">Đang kiểm tra dung lượng bộ nhớ...</span>
+        <button type="button" class="btn-ghost-sm" id="btn-request-persist">Bật lưu trữ bền vững</button>
+      </div>
       <div class="backup-actions-grid">
         <button class="btn-primary" id="btn-export-backup" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -674,7 +678,11 @@
       <img id="lightbox-img" src="" alt="Hình minh họa phóng to" />
     </div>
 
-    <!-- Toast Container -->
+    <!-- PWA Update Banner & Toast Container -->
+    <div class="pwa-update-banner" id="pwa-update-banner" hidden role="status">
+      <span>Đã có phiên bản mới của Mthong Study</span>
+      <button type="button" class="btn-primary" id="btn-pwa-refresh">Cập nhật ngay</button>
+    </div>
     <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
     <script type="module" src="/src/js/main.js"></script>

@@ -6464,6 +6464,78 @@ body {
   }
 }
 
+/* ===== C: MODERN PLATFORM CSS, PWA UPDATE BANNER & STORAGE QUOTA ===== */
+@property --progress {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: linear(0, 0.34, 0.72, 0.94, 1.02, 1.01, 1);
+}
+
+.gallery-title,
+.workspace-title,
+.section-title,
+.planner-display-title {
+  text-wrap: balance;
+}
+
+.lesson-card,
+.mistake-details,
+.history-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
+}
+
+dialog.app-dialog[open] {
+  transition: opacity 0.18s ease, transform 0.22s var(--ease-spring);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  dialog.app-dialog[open] {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+.storage-quota-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.pwa-update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
 /* ===== B3-B6: BOOK TRANSITION, SHELF SHADER, ATLAS & FOCUS STUDIO ===== */
 ::view-transition-group(active-book-cover) {
   animation-duration: 460ms;

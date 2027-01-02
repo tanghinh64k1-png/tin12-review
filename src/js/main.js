@@ -32,6 +32,7 @@ import {
   getSrsCards,
   saveSrsCards,
   upsertSrsCard,
+  setStorageWriteHook,
 } from './storage.js';
 import {
   DEFAULT_DESIRED_RETENTION,
@@ -86,6 +87,8 @@ import { initPlannerDial } from './plannerScene.js';
 import { initShelfShader } from './shelfShader.js';
 import { buildAtlasGraphData, initAtlasCanvas } from './atlasGraph.js';
 import { createFocusAudioController, triggerHaptic } from './focusAudio.js';
+import { createTabSync } from './tabSync.js';
+import { registerSW } from 'virtual:pwa-register';
 import {
   escapeHtml,
   formatInlineCode,
@@ -3904,6 +3907,31 @@ function openBackupDialog() {
     statusEl.className = 'dialog-status';
     statusEl.textContent = '';
   }
+  const quotaText = document.getElementById('storage-quota-text');
+  const persistBtn = document.getElementById('btn-request-persist');
+  if (quotaText && navigator.storage?.estimate) {
+    navigator.storage
+      .estimate()
+      .then(({ usage = 0, quota = 0 }) => {
+        const usedMb = (usage / (1024 * 1024)).toFixed(2);
+        const quotaMb = quota > 0 ? (quota / (1024 * 1024)).toFixed(0) : '—';
+        quotaText.textContent = `Bộ nhớ đã dùng: ${usedMb} MB / ${quotaMb} MB`;
+      })
+      .catch(() => {
+        quotaText.textContent = 'Không đọc được dung lượng bộ nhớ.';
+      });
+  } else if (quotaText) {
+    quotaText.textContent = 'Trình duyệt không hỗ trợ đo dung lượng.';
+  }
+  if (persistBtn && navigator.storage?.persisted) {
+    navigator.storage
+      .persisted()
+      .then((ok) => {
+        persistBtn.textContent = ok ? 'Đã bật lưu bền vững' : 'Bật lưu trữ bền vững';
+        persistBtn.disabled = Boolean(ok);
+      })
+      .catch(() => {});
+  }
   dialog.showModal();
 }
 
@@ -4191,6 +4219,23 @@ function bindEvents() {
   // Backup dialog
   document.getElementById('btn-open-backup')?.addEventListener('click', openBackupDialog);
   document.getElementById('btn-footer-backup')?.addEventListener('click', openBackupDialog);
+  document.getElementById('btn-request-persist')?.addEventListener('click', async () => {
+    if (!navigator.storage?.persist) {
+      showToast('Trình duyệt không hỗ trợ yêu cầu lưu trữ bền vững.');
+      return;
+    }
+    try {
+      const granted = await navigator.storage.persist();
+      const btn = document.getElementById('btn-request-persist');
+      if (btn && granted) {
+        btn.textContent = 'Đã bật lưu bền vững';
+        btn.disabled = true;
+      }
+      showToast(granted ? 'Đã bật lưu trữ bền vững cho dữ liệu học tập.' : 'Trình duyệt chưa cấp quyền lưu trữ bền vững.');
+    } catch {
+      showToast('Không thể bật lưu trữ bền vững.');
+    }
+  });
   document.getElementById('backup-dialog-close')?.addEventListener('click', () => {
     document.getElementById('backup-dialog')?.close();
   });
@@ -4801,6 +4846,86 @@ function renderSmartSchedulePreview() {
   });
 }
 
+function initPlatformFeatures() {
+  // 1. Cross-tab sync via BroadcastChannel
+  const tabSync = createTabSync(() => {
+    refreshQuestionBank();
+    updateBadges();
+    if (state.view === 'home') renderHomeView();
+    else if (state.view === 'subjects') renderSubjectsHubView();
+    else if (state.view === 'subject') renderSubjectWorkspaceView();
+    else if (state.view === 'planner') renderPlannerView();
+    else if (state.view === 'mistakes') renderMistakesView();
+    else if (state.view === 'history') renderHistoryView();
+    else if (state.view === 'atlas') renderAtlasView();
+  });
+  setStorageWriteHook((key) => tabSync.broadcast(key));
+
+  // 2. PWA Service Worker registration & update banner
+  try {
+    const updateSW = registerSW({
+      onNeedRefresh() {
+        const banner = document.getElementById('pwa-update-banner');
+        const refreshBtn = document.getElementById('btn-pwa-refresh');
+        if (banner) banner.hidden = false;
+        refreshBtn?.addEventListener('click', () => updateSW(true), { once: true });
+      },
+      onOfflineReady() {
+        showToast('Ứng dụng đã sẵn sàng dùng ngoại tuyến (offline).');
+      },
+    });
+  } catch {
+    // Ignore SW registration errors in non-SW environments
+  }
+
+  window.addEventListener('offline', () => showToast('Bạn đang ngoại tuyến — vẫn ôn tập bình thường.'));
+  window.addEventListener('online', () => showToast('Đã kết nối lại mạng.'));
+
+  // 3. File Handling API (.json backup opened directly by installed PWA)
+  if ('launchQueue' in window && typeof window.launchQueue?.setConsumer === 'function') {
+    window.launchQueue.setConsumer(async (launchParams) => {
+      const handle = launchParams?.files?.[0];
+      if (!handle) return;
+      try {
+        const file = await handle.getFile();
+        if (file.size > MAX_BACKUP_BYTES) {
+          showToast('Tệp sao lưu mở vào vượt quá 2 MB.');
+          return;
+        }
+        const parsed = JSON.parse(await file.text());
+        const res = importAllData(parsed);
+        if (res.ok) {
+          refreshQuestionBank();
+          updateBadges();
+          renderHomeView();
+          showToast('Đã khôi phục dữ liệu từ tệp sao lưu.');
+        } else {
+          showToast(res.error || 'Tệp sao lưu không hợp lệ.');
+        }
+      } catch {
+        showToast('Không thể đọc tệp sao lưu JSON.');
+      }
+    });
+  }
+
+  // 4. Web Share Target (prefill smart schedule input from shared text)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const shared = [params.get('share_title'), params.get('share_text')].filter(Boolean).join(' ').trim();
+    if (shared) {
+      navigateToView('planner');
+      const smartEl = document.getElementById('planner-smart-input');
+      if (smartEl) {
+        smartEl.value = shared.slice(0, 200);
+        smartEl.dispatchEvent(new Event('input'));
+      }
+      history.replaceState({ view: 'planner', subjectId: null }, '', `${window.location.pathname}#planner`);
+    }
+  } catch {
+    // ignore malformed URL
+  }
+}
+
 // ===== BOOT =====
 function init() {
   refreshQuestionBank();
@@ -4810,6 +4935,7 @@ function init() {
   }
   bindEvents();
   initSmoothScroll();
+  initPlatformFeatures();
 
   const initial = parseHash();
   if (initial.view === 'quiz' || initial.view === 'results') {
