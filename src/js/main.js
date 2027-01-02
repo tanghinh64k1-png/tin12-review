@@ -61,6 +61,17 @@ import {
   bindMagneticButtons,
 } from './effects.js';
 import { initPlannerDial } from './plannerScene.js';
+import {
+  escapeHtml,
+  formatInlineCode,
+  isSafeImageUrl,
+  sanitizeTableHtml,
+  sanitizeLevel,
+  MAX_BACKUP_BYTES,
+  MAX_BULK_JSON_BYTES,
+  MAX_COVER_FILE_BYTES,
+} from './security.js';
+import { parseRouteHash } from './router.js';
 
 const DEFAULT_ACCENT = '#e5e7eb';
 const CUSTOM_COVERS_KEY = 'mthong_custom_covers_v1';
@@ -105,13 +116,24 @@ function removeCustomCover(subjectId) {
 
 function getSubjectCoverSrc(subject) {
   const custom = getCustomCovers();
-  if (subject && custom[subject.id]) return custom[subject.id];
+  const customVal = subject ? custom[subject.id] : null;
+  if (customVal && isSafeImageUrl(customVal, { allowRelative: false, allowDataImage: true })) {
+    return customVal;
+  }
   if (subject?.cover) return subject.cover;
   return `./images/covers/${subject?.id || 'tin-hoc'}.svg`;
 }
 
 function compressCoverFileToDataUrl(file) {
   return new Promise((resolve, reject) => {
+    if (!file || typeof file.type !== 'string' || !file.type.startsWith('image/')) {
+      reject(new Error('Tệp đã chọn không phải hình ảnh hợp lệ.'));
+      return;
+    }
+    if (file.size > MAX_COVER_FILE_BYTES) {
+      reject(new Error('Ảnh bìa vượt quá giới hạn 5 MB. Hãy chọn ảnh nhẹ hơn.'));
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
     reader.onload = () => {
@@ -130,7 +152,7 @@ function compressCoverFileToDataUrl(file) {
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(reader.result);
+          reject(new Error('Trình duyệt không hỗ trợ xử lý ảnh bìa.'));
           return;
         }
         ctx.fillStyle = '#101217';
@@ -200,19 +222,6 @@ function getSelectedLessonSet(subjectId) {
     }
   }
   return state.selectedLessonIdsBySubject[subjectId];
-}
-
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function formatInlineCode(str = '') {
-  const esc = escapeHtml(str);
-  return esc.replace(/(&lt;\/?[a-zA-Z!][a-zA-Z0-9\-]*(?:\s[^&\n]{0,40})?&gt;)/g, '<code>$1</code>');
 }
 
 function isCodeLikeOption(text = '') {
@@ -478,17 +487,10 @@ function startTimer() {
 
 // ===== HASH ROUTING & VIEW CONTROLLER =====
 function parseHash() {
-  const raw = window.location.hash.replace(/^#/, '').trim();
-  if (!raw || raw === 'home') return { view: 'home', subjectId: null };
-  if (raw.startsWith('subject/')) {
-    const id = raw.slice('subject/'.length).trim();
-    const subject = getSubjectById(id);
-    if (subject) return { view: 'subject', subjectId: subject.id };
-    return { view: 'subjects', subjectId: null };
-  }
-  const valid = ['subjects', 'planner', 'mistakes', 'history', 'quiz', 'results'];
-  if (valid.includes(raw)) return { view: raw, subjectId: null };
-  return { view: 'home', subjectId: null };
+  return parseRouteHash(
+    window.location.hash,
+    SUBJECTS.map((s) => s.id)
+  );
 }
 
 function navigateToView(nextView, opts = {}) {
@@ -580,16 +582,24 @@ function switchView(nextView, { subjectId = null, pushHash = true } = {}) {
 }
 
 function handleHashChange() {
-  const { view, subjectId } = parseHash();
+  const { view, subjectId, canonicalHash, needsRedirect } = parseHash();
 
   if (view === 'quiz' && !state.session) {
+    history.replaceState({ view: 'home', subjectId: null }, '', '#home');
     switchView('home', { pushHash: false });
-    history.replaceState({ view: 'home' }, '', '#home');
     return;
   }
   if (view === 'results' && !state.lastResult) {
+    history.replaceState({ view: 'home', subjectId: null }, '', '#home');
     switchView('home', { pushHash: false });
-    history.replaceState({ view: 'home' }, '', '#home');
+    return;
+  }
+
+  if (needsRedirect) {
+    history.replaceState({ view, subjectId }, '', canonicalHash);
+  }
+
+  if (view === state.view && (view !== 'subject' || subjectId === state.activeSubjectId)) {
     return;
   }
 
@@ -2459,15 +2469,21 @@ function renderCurrentQuestion(shakeOnWrong = false) {
   const hasTF = s.items.some((q) => q.type === 'truefalse');
   const itemSubj = item.subjectId ? getSubjectById(item.subjectId) : null;
 
-  const imgsHtml =
-    item.images && item.images.length
-      ? `<div class="q-images">${item.images
-          .map((src) => `<img class="q-image-thumb" src="${src}" alt="Hình minh họa" data-zoom="${src}">`)
-          .join('')}</div>`
-      : '';
+  const safeItemImages = Array.isArray(item.images)
+    ? item.images.filter((src) => isSafeImageUrl(src))
+    : [];
+  const imgsHtml = safeItemImages.length
+    ? `<div class="q-images">${safeItemImages
+        .map(
+          (src) =>
+            `<img class="q-image-thumb" src="${escapeHtml(src)}" alt="Hình minh họa" data-zoom="${escapeHtml(src)}">`
+        )
+        .join('')}</div>`
+    : '';
 
   const codeHtml = item.codeBlock ? `<pre class="q-code-block">${escapeHtml(item.codeBlock)}</pre>` : '';
-  const tableHtml = item.tableHtml ? `<div class="q-table-wrap">${item.tableHtml}</div>` : '';
+  const safeTable = item.tableHtml ? sanitizeTableHtml(item.tableHtml) : '';
+  const tableHtml = safeTable ? `<div class="q-table-wrap">${safeTable}</div>` : '';
 
   let bodyHtml = '';
 
@@ -2487,17 +2503,21 @@ function renderCurrentQuestion(shakeOnWrong = false) {
             }
 
             const optImgs = (opt.images || [])
-              .map((src) => `<img class="option-img" src="${src}" alt="Đáp án ${opt.displayKey}" data-zoom="${src}">`)
+              .filter((src) => isSafeImageUrl(src))
+              .map(
+                (src) =>
+                  `<img class="option-img" src="${escapeHtml(src)}" alt="Đáp án ${escapeHtml(opt.displayKey)}" data-zoom="${escapeHtml(src)}">`
+              )
               .join('');
 
             return `
               <button
                 type="button"
                 class="${cls.join(' ')}"
-                data-opt-key="${opt.displayKey}"
+                data-opt-key="${escapeHtml(opt.displayKey)}"
                 ${isChecked ? 'disabled' : ''}
               >
-                <span class="option-key">${opt.displayKey}</span>
+                <span class="option-key">${escapeHtml(opt.displayKey)}</span>
                 <div class="option-content">
                   ${opt.text ? `<div class="option-text ${isCodeLikeOption(opt.text) ? 'is-code' : ''}">${formatInlineCode(opt.text)}</div>` : ''}
                   ${optImgs}
@@ -2605,7 +2625,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
         ${itemSubj ? `<span class="q-tag" style="color:${itemSubj.accent};background:${hexToRgba(itemSubj.accent, 0.14)}">${escapeHtml(itemSubj.shortName)}</span>` : ''}
         <span class="q-tag tag-lesson">${escapeHtml(item.lessonCode)}</span>
         <span class="q-tag tag-type">${item.type === 'mcq' ? 'Trắc nghiệm 4 lựa chọn' : 'Trắc nghiệm Đúng / Sai'}</span>
-        ${item.type === 'mcq' ? `<span class="q-tag tag-level-${item.level}">${levelLabel(item.level)}</span>` : ''}
+        ${item.type === 'mcq' ? `<span class="q-tag tag-level-${sanitizeLevel(item.level, 'B')}">${levelLabel(item.level)}</span>` : ''}
       </div>
       <span class="q-counter">Câu ${s.currentIndex + 1} / ${s.items.length}</span>
     </div>
@@ -2843,7 +2863,7 @@ function renderResultsView() {
                 <span class="review-status ${statusCls}">${statusText}</span>
               </div>
               <div class="q-stem" style="font-size:0.98rem;margin-bottom:8px">${formatInlineCode(item.question)}</div>
-              ${item.tableHtml ? `<div class="q-table-wrap">${item.tableHtml}</div>` : ''}
+              ${item.tableHtml ? `<div class="q-table-wrap">${sanitizeTableHtml(item.tableHtml)}</div>` : ''}
               ${detailHtml}
             </article>
           `;
@@ -3089,7 +3109,7 @@ function renderMistakesView() {
                       <div class="mistake-summary-left">
                         <div class="q-tags">
                           <span class="q-tag tag-type">${q.type === 'mcq' ? 'Trắc nghiệm' : 'Đúng / Sai'}</span>
-                          ${q.level && q.level !== 'Mixed' ? `<span class="q-tag tag-level-${q.level}">${levelLabel(q.level)}</span>` : ''}
+                          ${q.level && q.level !== 'Mixed' ? `<span class="q-tag tag-level-${sanitizeLevel(q.level, 'B')}">${levelLabel(q.level)}</span>` : ''}
                         </div>
                         <div class="mistake-summary-q">${formatInlineCode(q.question)}</div>
                       </div>
@@ -3426,6 +3446,7 @@ function slugifyLessonId(subjectId, lessonCode) {
 
 // ===== LIGHTBOX =====
 function openLightbox(src) {
+  if (!isSafeImageUrl(src)) return;
   const lb = document.getElementById('lightbox');
   const img = document.getElementById('lightbox-img');
   if (!lb || !img) return;
@@ -3441,6 +3462,7 @@ function closeLightbox() {
 // ===== EVENT WIRING =====
 function bindEvents() {
   window.addEventListener('hashchange', handleHashChange);
+  window.addEventListener('popstate', handleHashChange);
 
   // Header CTAs & Drawer Toggle
   document.getElementById('btn-nav-planner')?.addEventListener('click', async (e) => {
@@ -3508,6 +3530,10 @@ function bindEvents() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > MAX_BACKUP_BYTES) {
+      setDialogStatus('backup-status', 'Tệp sao lưu vượt quá giới hạn 2 MB.', true);
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
@@ -3661,6 +3687,10 @@ function bindEvents() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > MAX_BULK_JSON_BYTES) {
+      setDialogStatus('aq-bulk-status', 'Tệp JSON vượt quá giới hạn 1 MB.', true);
+      return;
+    }
     try {
       const text = await file.text();
       document.getElementById('aq-bulk-json').value = text;
@@ -3676,6 +3706,10 @@ function bindEvents() {
       setDialogStatus('aq-bulk-status', 'Hãy dán mảng JSON hoặc chọn tệp .json.', true);
       return;
     }
+    if (raw.length > MAX_BULK_JSON_BYTES) {
+      setDialogStatus('aq-bulk-status', 'Nội dung JSON vượt quá giới hạn 1 MB.', true);
+      return;
+    }
     try {
       const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.questions) ? parsed.questions : null;
@@ -3684,18 +3718,18 @@ function bindEvents() {
         return;
       }
       const normalized = list.map((q) => {
-        const sid = q.subjectId || subjectId;
-        const lCode = q.lessonCode || 'Bài 1';
-        const lTitle = q.lessonTitle || lCode;
+        const sid = q && typeof q.subjectId === 'string' && q.subjectId.trim() ? q.subjectId.trim() : subjectId;
+        const lCode = q && typeof q.lessonCode === 'string' && q.lessonCode.trim() ? q.lessonCode.trim() : 'Bài 1';
+        const lTitle = q && typeof q.lessonTitle === 'string' && q.lessonTitle.trim() ? q.lessonTitle.trim() : lCode;
         return {
           ...q,
           subjectId: sid,
-          lessonId: q.lessonId || slugifyLessonId(sid, lCode),
+          lessonId: q?.lessonId || slugifyLessonId(sid, lCode),
           lessonCode: lCode,
           lessonTitle: lTitle,
-          codeBlock: q.codeBlock ?? null,
-          tableHtml: q.tableHtml ?? null,
-          images: Array.isArray(q.images) ? q.images : [],
+          codeBlock: q?.codeBlock ?? null,
+          tableHtml: null,
+          images: Array.isArray(q?.images) ? q.images : [],
         };
       });
       const res = importCustomQuestions(normalized);
@@ -4017,10 +4051,13 @@ function init() {
   initSmoothScroll();
 
   const initial = parseHash();
-  if (initial.view === 'quiz' || initial.view === 'results' || initial.view === 'home') {
-    history.replaceState({ view: 'home' }, '', '#home');
+  if (initial.view === 'quiz' || initial.view === 'results') {
+    history.replaceState({ view: 'home', subjectId: null }, '', '#home');
     switchView('home', { pushHash: false });
   } else {
+    if (initial.needsRedirect || !window.location.hash) {
+      history.replaceState({ view: initial.view, subjectId: initial.subjectId }, '', initial.canonicalHash);
+    }
     switchView(initial.view, { subjectId: initial.subjectId, pushHash: false });
   }
 
