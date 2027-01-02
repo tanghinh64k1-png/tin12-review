@@ -8,6 +8,9 @@ import {
   isSafeImageUrl,
   sanitizeTableHtml,
   sanitizeLevel,
+  toTrustedHtml,
+  setSafeHtml,
+  resetTrustedPolicyCacheForTests,
 } from '../src/js/security.js';
 
 const questionsPath = path.resolve(process.cwd(), 'src/data/questions.json');
@@ -85,4 +88,37 @@ test('sanitizeLevel only allows known levels', () => {
   assert.equal(sanitizeLevel('V'), 'V');
   assert.equal(sanitizeLevel('Mixed'), 'Mixed');
   assert.equal(sanitizeLevel('B" onclick="alert(1)', 'B'), 'B');
+});
+
+test('toTrustedHtml and setSafeHtml use Trusted Types policy when available and fall back cleanly', () => {
+  const prev = globalThis.trustedTypes;
+
+  // Fallback without trustedTypes
+  delete globalThis.trustedTypes;
+  resetTrustedPolicyCacheForTests();
+  assert.equal(toTrustedHtml('<p>ok</p>'), '<p>ok</p>');
+  const elFallback = { innerHTML: '' };
+  setSafeHtml(elFallback, '<span>hi</span>');
+  assert.equal(elFallback.innerHTML, '<span>hi</span>');
+
+  // With mocked Trusted Types
+  let createdPolicy = '';
+  globalThis.trustedTypes = {
+    createPolicy(name, rules) {
+      createdPolicy = name;
+      return {
+        createHTML: (s) => ({ __trusted: true, html: rules.createHTML(s) }),
+      };
+    },
+  };
+  resetTrustedPolicyCacheForTests();
+  const wrapped = toTrustedHtml('<b>safe</b>');
+  assert.equal(createdPolicy, 'mthong-study');
+  assert.deepEqual(wrapped, { __trusted: true, html: '<b>safe</b>' });
+  const elTrusted = { innerHTML: null };
+  setSafeHtml(elTrusted, '<i>x</i>');
+  assert.deepEqual(elTrusted.innerHTML, { __trusted: true, html: '<i>x</i>' });
+
+  globalThis.trustedTypes = prev;
+  resetTrustedPolicyCacheForTests();
 });

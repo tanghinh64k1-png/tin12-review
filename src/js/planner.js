@@ -42,7 +42,7 @@ export function getWeekKey(date) {
   const dayNum = utc.getUTCDay() || 7; // Mon=1 .. Sun=7
   utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil(((utc - yearStart) / 86400000 + 1) / 7);
+  const weekNo = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
   return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
@@ -143,8 +143,11 @@ export function getTasksForDate(tasks, dateObj) {
     });
 }
 
+/**
+ * @param {{ title?: string, time?: string, subjectId?: string | null, recurring?: boolean, daysOfWeek?: number[], date?: string | null, note?: string }} [input]
+ */
 export function createTaskObject({
-  title,
+  title = '',
   time = '',
   subjectId = null,
   recurring = false,

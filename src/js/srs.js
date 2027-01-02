@@ -54,6 +54,7 @@ function getScheduler(desiredRetention = DEFAULT_DESIRED_RETENTION) {
   return schedulerCache.get(r);
 }
 
+/** @param {Date | string | number} [input] */
 function toDateInstance(input = new Date()) {
   if (input instanceof Date && !Number.isNaN(input.getTime())) return new Date(input.getTime());
   if (typeof input === 'string') {
@@ -71,6 +72,7 @@ function toDateInstance(input = new Date()) {
   return new Date();
 }
 
+/** @param {Date | string | number} [date] */
 export function toLocalDateKey(date = new Date()) {
   if (typeof date === 'string') {
     const trimmed = date.trim();
@@ -247,7 +249,10 @@ export function migrateLegacySrsCard(raw, now = new Date()) {
   );
 }
 
-export function inferRatingFromAttempt({ isCorrect, responseMs = null, questionType = 'mcq' } = {}) {
+/**
+ * @param {{ isCorrect?: boolean, responseMs?: number | null, questionType?: string }} [opts]
+ */
+export function inferRatingFromAttempt({ isCorrect = false, responseMs = null, questionType = 'mcq' } = {}) {
   if (!isCorrect) return 'again';
   const ms = Number(responseMs);
   if (!Number.isFinite(ms) || ms <= 0) return 'good';

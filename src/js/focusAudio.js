@@ -19,7 +19,7 @@ export function createFocusAudioController() {
 
   const ensureContext = () => {
     if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const AudioCtx = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
     if (!AudioCtx) return null;
     if (!ctx) {
       ctx = new AudioCtx();

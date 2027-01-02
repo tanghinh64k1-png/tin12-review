@@ -158,6 +158,11 @@ export function buildAtlasGraphData({
   return { nodes, edges };
 }
 
+/**
+ * @param {HTMLCanvasElement | null} canvas
+ * @param {{ nodes: any[], edges: any[] }} graphData
+ * @param {{ onSelectLesson?: (node: any) => void, onHoverNode?: (node: any) => void }} [opts]
+ */
 export function initAtlasCanvas(canvas, graphData, { onSelectLesson, onHoverNode } = {}) {
   if (!canvas || !graphData) return { destroy() {}, resetView() {} };
   const ctx = canvas.getContext('2d');

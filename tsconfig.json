@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "src/js/security.js",
+    "src/js/router.js",
+    "src/js/srs.js",
+    "src/js/studyScheduler.js",
+    "src/js/tabSync.js",
+    "src/js/atlasGraph.js",
+    "src/js/focusAudio.js",
+    "src/js/planner.js",
+    "src/js/quizEngine.js",
+    "src/js/storage.js",
+    "src/js/shelfShader.js"
+  ]
+}

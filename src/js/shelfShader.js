@@ -5,7 +5,7 @@ function canUseShelfShader() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
   if (!window.matchMedia?.('(pointer: fine)').matches) return false;
-  if (navigator.connection?.saveData) return false;
+  if (/** @type {any} */ (navigator).connection?.saveData) return false;
   if ((navigator.hardwareConcurrency || 4) < 4) return false;
 
   try {

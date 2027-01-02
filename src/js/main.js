@@ -1,3 +1,15 @@
+import '@fontsource/be-vietnam-pro/vietnamese-400.css';
+import '@fontsource/be-vietnam-pro/vietnamese-500.css';
+import '@fontsource/be-vietnam-pro/vietnamese-600.css';
+import '@fontsource/be-vietnam-pro/vietnamese-700.css';
+import '@fontsource/be-vietnam-pro/latin-400.css';
+import '@fontsource/be-vietnam-pro/latin-500.css';
+import '@fontsource/be-vietnam-pro/latin-600.css';
+import '@fontsource/be-vietnam-pro/latin-700.css';
+import '@fontsource/jetbrains-mono/vietnamese-400.css';
+import '@fontsource/jetbrains-mono/vietnamese-500.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import '@fontsource/jetbrains-mono/latin-500.css';
 import '../styles/main.css';
 import {
   SUBJECTS,
@@ -95,6 +107,7 @@ import {
   isSafeImageUrl,
   sanitizeTableHtml,
   sanitizeLevel,
+  setSafeHtml,
   MAX_BACKUP_BYTES,
   MAX_BULK_JSON_BYTES,
   MAX_COVER_FILE_BYTES,
@@ -893,7 +906,7 @@ function renderHomeTodayCard() {
   const recurringCount = tasks.filter((t) => t.recurring).length;
   const isTodayTab = state.homeTodayTab === 'today';
 
-  container.innerHTML = `
+  setSafeHtml(container, `
     <div class="htc-head">
       <div class="htc-head-left">
         <h2 class="htc-title">Việc Hôm nay &amp; Ngày mai</h2>
@@ -965,7 +978,7 @@ function renderHomeTodayCard() {
       </select>
       <button type="submit" class="htc-submit">+ Thêm</button>
     </form>
-  `;
+  `);
 
   document.getElementById('btn-home-open-planner')?.addEventListener('click', () => {
     navigateToView('planner');
@@ -2360,7 +2373,7 @@ function renderDailyStudyPlanHtml(plan) {
   `;
 }
 
-  container.innerHTML = renderDailyStudyPlanHtml(dailyPlan) + filmstripHtml + bodyHtml;
+  setSafeHtml(container, renderDailyStudyPlanHtml(dailyPlan) + filmstripHtml + bodyHtml);
 
   // Header Events
   document.getElementById('btn-planner-back-home')?.addEventListener('click', () => switchView('home'));
@@ -2951,7 +2964,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
     }
   }
 
-  card.innerHTML = `
+  setSafeHtml(card, `
     <div class="q-header">
       <div class="q-tags">
         ${itemSubj ? `<span class="q-tag" style="color:${itemSubj.accent};background:${hexToRgba(itemSubj.accent, 0.14)}">${escapeHtml(itemSubj.shortName)}</span>` : ''}
@@ -2967,7 +2980,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
     ${tableHtml}
     ${imgsHtml}
     ${bodyHtml}
-  `;
+  `);
 
   document.getElementById('btn-prev-q').disabled = s.currentIndex === 0;
   const nextBtn = document.getElementById('btn-next-q');

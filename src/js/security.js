@@ -176,3 +176,41 @@ export function sanitizeTableHtml(html) {
     return `<${tag}${safeAttrs}>`;
   });
 }
+
+// Trusted Types policy wrapper (progressive defense-in-depth)
+let trustedPolicy = null;
+let trustedPolicyAttempted = false;
+
+export function resetTrustedPolicyCacheForTests() {
+  trustedPolicy = null;
+  trustedPolicyAttempted = false;
+}
+
+function getTrustedPolicy() {
+  if (trustedPolicyAttempted) return trustedPolicy;
+  trustedPolicyAttempted = true;
+  const tt = globalThis.trustedTypes;
+  if (!tt || typeof tt.createPolicy !== 'function') return null;
+  try {
+    trustedPolicy = tt.createPolicy('mthong-study', {
+      createHTML: (input) => String(input ?? ''),
+    });
+  } catch {
+    trustedPolicy = null;
+  }
+  return trustedPolicy;
+}
+
+export function toTrustedHtml(html = '') {
+  const str = String(html ?? '');
+  const policy = getTrustedPolicy();
+  if (policy && typeof policy.createHTML === 'function') {
+    return policy.createHTML(str);
+  }
+  return str;
+}
+
+export function setSafeHtml(el, html = '') {
+  if (!el) return;
+  el.innerHTML = toTrustedHtml(html);
+}
