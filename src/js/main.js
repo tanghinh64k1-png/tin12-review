@@ -29,7 +29,23 @@ import {
   deleteTask,
   exportAllData,
   importAllData,
+  getSrsCards,
+  saveSrsCards,
+  upsertSrsCard,
 } from './storage.js';
+import {
+  createSrsCard,
+  previewRatingIntervals,
+  rateSrsCard,
+  recordSrsOutcome,
+  migrateWrongIdsToSrs,
+  rescheduleSrsCard,
+  setSrsCardSuspended,
+  getDueSrsCards,
+  getUpcomingSrsCards,
+  explainSrsCard,
+  toLocalDateKey,
+} from './srs.js';
 import {
   DAY_META,
   formatDateKey,
@@ -790,6 +806,7 @@ function renderHomeTodayCard() {
   const tomorrowDate = getTomorrowDate();
   const todayKey = formatDateKey(todayDate);
   const tomorrowKey = formatDateKey(tomorrowDate);
+  const dueSrsCount = getDueSrsCards(getSrsCards(), questionsById, todayDate).length;
 
   const fmtDM = (d) =>
     `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -806,6 +823,11 @@ function renderHomeTodayCard() {
       <div class="htc-head-left">
         <h2 class="htc-title">Việc Hôm nay &amp; Ngày mai</h2>
         <span class="htc-meta">${todayDone}/${todayTasks.length} xong hôm nay · ${recurringCount} lặp tuần</span>
+        ${
+          dueSrsCount > 0
+            ? `<button type="button" class="htc-srs-pill" id="btn-home-srs-due">${dueSrsCount} câu SRS đến hạn →</button>`
+            : ''
+        }
       </div>
       <button type="button" class="btn-secondary" id="btn-home-open-planner">Mở lịch cả tuần →</button>
     </div>
@@ -869,6 +891,9 @@ function renderHomeTodayCard() {
 
   document.getElementById('btn-home-open-planner')?.addEventListener('click', () => {
     navigateToView('planner');
+  });
+  document.getElementById('btn-home-srs-due')?.addEventListener('click', () => {
+    navigateToView('mistakes');
   });
 
   container.querySelectorAll('[data-htab]').forEach((btn) => {
@@ -2351,6 +2376,8 @@ function launchSession(config) {
     showToast('Không có câu hỏi nào khớp bộ lọc đã chọn.');
     return;
   }
+  session.isSrsReview = Boolean(config.isSrsReview);
+  session.srsRated = {};
   state.session = session;
   switchView('quiz');
   renderQuizChrome();
@@ -2389,10 +2416,70 @@ function startMistakesSession({ subjectId = null, lessonId = null } = {}) {
 }
 
 // ===== QUIZ RENDERING =====
+function startSrsSession() {
+  const dueCards = getDueSrsCards(getSrsCards(), questionsById, getTodayDate());
+  if (!dueCards.length) {
+    showToast('Hôm nay chưa có câu SRS nào đến hạn.');
+    return;
+  }
+  launchSession({
+    subjectId: null,
+    mode: 'practice',
+    questionIds: dueCards.map((c) => c.questionId),
+    count: 'all',
+    shuffleQuestions: false,
+    shuffleOptions: state.composer.shuffleOptions,
+    isReviewMistakes: true,
+    isSrsReview: true,
+    title: `Ôn SRS đến hạn (${dueCards.length} câu)`,
+  });
+}
+
+function renderSrsRatingBarHtml(session, item) {
+  const srsMap = getSrsCards();
+  const card = srsMap[item.id] || null;
+  if (!session.isSrsReview && !card) return '';
+
+  const todayDate = getTodayDate();
+  const intervals = previewRatingIntervals(card, todayDate);
+  const ratedKey = session.srsRated?.[item.id] || null;
+  const fmtInt = (days) => (days === 0 ? 'Hôm nay' : `${days} ngày`);
+
+  let feedbackHtml = '';
+  if (ratedKey && card) {
+    const dueParts = toLocalDateKey(card.dueDate).split('-');
+    const dueShort = dueParts.length === 3 ? `${dueParts[2]}/${dueParts[1]}` : card.dueDate;
+    feedbackHtml = `<span class="srs-rated-note">Đã hẹn ôn lại vào ${escapeHtml(dueShort)}</span>`;
+  }
+
+  return `
+    <div class="srs-rating-bar" role="group" aria-label="Đánh giá mức nhớ SRS">
+      <div class="srs-rating-head">
+        <span class="srs-rating-label">Đánh giá mức nhớ (SRS)</span>
+        ${feedbackHtml || `<span class="srs-rating-hint">${escapeHtml(explainSrsCard(card, todayDate) || 'Chọn để đặt lịch ôn tiếp')}</span>`}
+      </div>
+      <div class="srs-rating-grid">
+        <button type="button" class="srs-rate-btn is-again ${ratedKey === 'again' ? 'is-active' : ''}" data-srs-rate="again">
+          <strong>Quên</strong><span>${fmtInt(intervals.again)}</span>
+        </button>
+        <button type="button" class="srs-rate-btn is-hard ${ratedKey === 'hard' ? 'is-active' : ''}" data-srs-rate="hard">
+          <strong>Khó</strong><span>${fmtInt(intervals.hard)}</span>
+        </button>
+        <button type="button" class="srs-rate-btn is-good ${ratedKey === 'good' ? 'is-active' : ''}" data-srs-rate="good">
+          <strong>Nhớ</strong><span>${fmtInt(intervals.good)}</span>
+        </button>
+        <button type="button" class="srs-rate-btn is-easy ${ratedKey === 'easy' ? 'is-active' : ''}" data-srs-rate="easy">
+          <strong>Rất dễ</strong><span>${fmtInt(intervals.easy)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function renderQuizChrome() {
   const s = state.session;
   const badge = document.getElementById('quiz-mode-badge');
-  badge.textContent = s.isReviewMistakes ? 'Ôn câu sai' : s.mode === 'exam' ? 'Thi thử' : 'Luyện tập';
+  badge.textContent = s.isSrsReview ? 'Ôn SRS' : s.isReviewMistakes ? 'Ôn câu sai' : s.mode === 'exam' ? 'Thi thử' : 'Luyện tập';
   badge.classList.toggle('is-exam', s.mode === 'exam');
 
   const subjBadge = document.getElementById('quiz-subject-badge');
@@ -2545,6 +2632,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
           </div>
         `;
       }
+      bodyHtml += renderSrsRatingBarHtml(s, item);
     }
   } else {
     const tfAns = ans && typeof ans === 'object' ? ans : {};
@@ -2616,6 +2704,7 @@ function renderCurrentQuestion(shakeOnWrong = false) {
           Quy tắc THPT 2025: 1 ý = 0.1đ, 2 ý = 0.25đ, 3 ý = 0.5đ, 4 ý = 1.0đ.
         </div>
       `;
+      bodyHtml += renderSrsRatingBarHtml(s, item);
     }
   }
 
@@ -2673,6 +2762,10 @@ function handleMcqSelect(displayKey) {
     const isCorrect = displayKey === item.correctDisplayKey;
     shouldShake = !isCorrect;
     recordQuestionOutcome(item.id, isCorrect, s.isReviewMistakes);
+    if (!s.srsRated?.[item.id]) {
+      const srsRes = recordSrsOutcome(getSrsCards(), item.id, isCorrect, getTodayDate());
+      if (srsRes.changed) saveSrsCards(srsRes.cards);
+    }
     updateBadges();
   }
 
@@ -2703,6 +2796,10 @@ function handleTfCheck() {
   s.checked[item.id] = true;
   const ev = evaluateQuestion(item, s.answers[item.id], true);
   recordQuestionOutcome(item.id, ev.isCorrect, s.isReviewMistakes);
+  if (!s.srsRated?.[item.id]) {
+    const srsRes = recordSrsOutcome(getSrsCards(), item.id, ev.isCorrect, getTodayDate());
+    if (srsRes.changed) saveSrsCards(srsRes.cards);
+  }
   updateBadges();
   renderCurrentQuestion(!ev.isCorrect);
   renderPalette();
@@ -2719,11 +2816,21 @@ function submitQuiz() {
   state.lastResult = result;
   state.reviewFilter = 'all';
 
+  let srsMap = getSrsCards();
+  let srsChanged = false;
   for (const d of result.details) {
     if (!s.checked[d.item.id]) {
       recordQuestionOutcome(d.item.id, d.isCorrect, s.isReviewMistakes);
+      if (!s.srsRated?.[d.item.id]) {
+        const srsRes = recordSrsOutcome(srsMap, d.item.id, d.isCorrect, getTodayDate());
+        if (srsRes.changed) {
+          srsMap = srsRes.cards;
+          srsChanged = true;
+        }
+      }
     }
   }
+  if (srsChanged) saveSrsCards(srsMap);
 
   updateLessonStats(result.perLesson);
   addHistoryEntry({
@@ -2956,7 +3063,18 @@ function renderResultsView() {
   });
 }
 
-function renderMistakeDetailBody(q) {
+function renderMistakeDetailBody(q, srsCard = null, todayDate = getTodayDate()) {
+  const controlsHtml = `
+    <div class="srs-card-controls">
+      <span class="srs-card-explain">${escapeHtml(explainSrsCard(srsCard, todayDate) || 'Chưa có lịch ôn SRS')}</span>
+      <div class="srs-card-btns">
+        <button type="button" class="btn-ghost-sm" data-srs-postpone="${escapeHtml(q.id)}">Hoãn +3 ngày</button>
+        <button type="button" class="btn-ghost-sm" data-srs-toggle-suspend="${escapeHtml(q.id)}">
+          ${srsCard?.suspended ? 'Bật lại SRS' : 'Tạm ẩn khỏi SRS'}
+        </button>
+      </div>
+    </div>
+  `;
   if (q.type === 'mcq') {
     const opts = Array.isArray(q.options) ? q.options : [];
     return `
@@ -2971,6 +3089,7 @@ function renderMistakeDetailBody(q) {
           )
           .join('')}
         ${q.explanation ? `<div class="explanation-box" style="margin-top:4px">${formatInlineCode(q.explanation)}</div>` : ''}
+        ${controlsHtml}
       </div>
     `;
   }
@@ -2986,7 +3105,30 @@ function renderMistakeDetailBody(q) {
           </div>`
         )
         .join('')}
+      ${controlsHtml}
     </div>
+  `;
+}
+
+function renderSrsBannerHtml(dueCards, upcomingCards) {
+  return `
+    <section class="srs-banner" aria-label="Lịch ôn tập ngắt quãng SRS">
+      <div class="srs-banner-main">
+        <div class="srs-banner-kicker">ÔN TẬP NGẮT QUÃNG (SRS)</div>
+        <div class="srs-banner-counts">
+          <strong>${dueCards.length} câu đến hạn hôm nay</strong>
+          <span>· ${upcomingCards.length} câu hẹn ôn những ngày tới</span>
+        </div>
+        <p class="srs-banner-desc">
+          Lịch ôn tự giãn khoảng cách theo mức nhớ (Hôm nay → 1 → 3 → 7 → 14 → 30 ngày). Bạn có thể tự hoãn hoặc tạm ẩn từng câu.
+        </p>
+      </div>
+      ${
+        dueCards.length > 0
+          ? `<button type="button" class="btn-primary" id="btn-start-srs-due">Ôn SRS đến hạn (${dueCards.length})</button>`
+          : `<span class="srs-all-clear">Đã hoàn thành lịch hôm nay</span>`
+      }
+    </section>
   `;
 }
 
@@ -2995,6 +3137,10 @@ function renderMistakesView() {
   const container = document.getElementById('mistakes-content');
   if (!container) return;
 
+  const todayDate = getTodayDate();
+  const srsMap = getSrsCards();
+  const dueCards = getDueSrsCards(srsMap, questionsById, todayDate);
+  const upcomingCards = getUpcomingSrsCards(srsMap, questionsById, todayDate);
   const wrongIdsAll = getWrongIds().filter((id) => questionsById.has(id));
   if (!wrongIdsAll.length) {
     container.innerHTML = `
@@ -3005,12 +3151,14 @@ function renderMistakesView() {
         </div>
         <button class="btn-ghost-sm" type="button" id="btn-mistakes-back">← Về kệ sách</button>
       </div>
+      ${dueCards.length > 0 || upcomingCards.length > 0 ? renderSrsBannerHtml(dueCards, upcomingCards) : ''}
       <div class="empty-state">
         <h3>Chưa có câu sai nào</h3>
         <p>Khi bạn làm sai câu hỏi trong chế độ Luyện tập hoặc Thi thử ở bất kỳ môn nào, chúng sẽ tự động được gom lại ở đây.</p>
         <button class="btn-primary" type="button" id="btn-mistakes-home">Về kệ sách</button>
       </div>
     `;
+    document.getElementById('btn-start-srs-due')?.addEventListener('click', startSrsSession);
     document.getElementById('btn-mistakes-home')?.addEventListener('click', () => switchView('home'));
     document.getElementById('btn-mistakes-back')?.addEventListener('click', () => switchView('home'));
     return;
@@ -3063,6 +3211,8 @@ function renderMistakesView() {
       </div>
     </div>
 
+    ${renderSrsBannerHtml(dueCards, upcomingCards)}
+
     <div class="filter-bar" role="group" aria-label="Lọc câu sai theo môn học">
       <button type="button" class="chip-btn ${state.mistakesSubjectFilter === 'all' ? 'is-active' : ''}" data-mfilter="all">
         Tất cả (${wrongIdsAll.length})
@@ -3110,12 +3260,13 @@ function renderMistakesView() {
                         <div class="q-tags">
                           <span class="q-tag tag-type">${q.type === 'mcq' ? 'Trắc nghiệm' : 'Đúng / Sai'}</span>
                           ${q.level && q.level !== 'Mixed' ? `<span class="q-tag tag-level-${sanitizeLevel(q.level, 'B')}">${levelLabel(q.level)}</span>` : ''}
+                          ${srsMap[q.id] ? `<span class="srs-status-pill ${srsMap[q.id].suspended ? 'is-suspended' : ''}">${escapeHtml(explainSrsCard(srsMap[q.id], todayDate))}</span>` : ''}
                         </div>
                         <div class="mistake-summary-q">${formatInlineCode(q.question)}</div>
                       </div>
                       <span class="mistake-chevron" aria-hidden="true">▾</span>
                     </summary>
-                    ${renderMistakeDetailBody(q)}
+                    ${renderMistakeDetailBody(q, srsMap[q.id] || null, todayDate)}
                   </details>
                 `
                 )
@@ -3133,6 +3284,31 @@ function renderMistakesView() {
       })
       .join('')}
   `;
+
+  document.getElementById('btn-start-srs-due')?.addEventListener('click', startSrsSession);
+
+  container.querySelectorAll('[data-srs-postpone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.srsPostpone;
+      const current = getSrsCards()[qid] || createSrsCard(qid, getTodayDate());
+      upsertSrsCard(rescheduleSrsCard(current, 3, getTodayDate()));
+      renderMistakesView();
+      if (state.view === 'home') renderHomeTodayCard();
+      showToast('Đã hoãn lịch ôn SRS câu này thêm 3 ngày.');
+    });
+  });
+
+  container.querySelectorAll('[data-srs-toggle-suspend]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.srsToggleSuspend;
+      const current = getSrsCards()[qid] || createSrsCard(qid, getTodayDate());
+      const next = setSrsCardSuspended(current, !current.suspended);
+      upsertSrsCard(next);
+      renderMistakesView();
+      if (state.view === 'home') renderHomeTodayCard();
+      showToast(next.suspended ? 'Đã tạm ẩn câu khỏi lịch SRS.' : 'Đã bật lại lịch SRS cho câu này.');
+    });
+  });
 
   container.querySelectorAll('[data-mfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3362,6 +3538,7 @@ function openBackupDialog() {
       <div class="backup-stat-cell"><strong>${data.tasks.length}</strong><span>Nhiệm vụ</span></div>
       <div class="backup-stat-cell"><strong>${data.customQuestions.length}</strong><span>Câu tự thêm</span></div>
       <div class="backup-stat-cell"><strong>${data.wrongIds.length}</strong><span>Câu sai</span></div>
+      <div class="backup-stat-cell"><strong>${Object.keys(data.srsCards || {}).length}</strong><span>Thẻ SRS</span></div>
       <div class="backup-stat-cell"><strong>${data.history.length}</strong><span>Lượt làm bài</span></div>
     `;
   }
@@ -3909,7 +4086,21 @@ function renderSmartSchedulePreview() {
       handleTfSelect(tfBtn.dataset.tfKey, tfBtn.dataset.tfVal === 'true');
       return;
     }
-    if (e.target.closest('#btn-check-tf')) handleTfCheck();
+    if (e.target.closest('#btn-check-tf')) {
+      handleTfCheck();
+      return;
+    }
+    const rateBtn = e.target.closest('[data-srs-rate]');
+    if (rateBtn && state.session) {
+      const item = state.session.items[state.session.currentIndex];
+      const rating = rateBtn.dataset.srsRate;
+      const current = getSrsCards()[item.id] || createSrsCard(item.id, getTodayDate());
+      const updated = rateSrsCard(current, rating, getTodayDate());
+      upsertSrsCard(updated);
+      if (!state.session.srsRated) state.session.srsRated = {};
+      state.session.srsRated[item.id] = rating;
+      renderCurrentQuestion(false);
+    }
   });
 
   document.getElementById('btn-mobile-palette')?.addEventListener('click', () => {
@@ -4047,6 +4238,10 @@ function renderSmartSchedulePreview() {
 // ===== BOOT =====
 function init() {
   refreshQuestionBank();
+  const srsMigration = migrateWrongIdsToSrs(getSrsCards(), getWrongIds(), getTodayDate());
+  if (srsMigration.addedCount > 0) {
+    saveSrsCards(srsMigration.cards);
+  }
   bindEvents();
   initSmoothScroll();
 

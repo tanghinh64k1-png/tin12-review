@@ -7,6 +7,7 @@ const KEYS = {
   PREFS: 'tin12_prefs_v1',
   CUSTOM_QUESTIONS: 'mthong_custom_questions_v1',
   TASKS: 'mthong_weekly_tasks_v1',
+  SRS: 'mthong_srs_cards_v1',
 };
 
 const MAX_HISTORY = 20;
@@ -426,6 +427,85 @@ export function deleteTask(id) {
 }
 
 // ---------------------------------------------------------------------------
+// Spaced Repetition (SRS) storage (mthong_srs_cards_v1)
+// ---------------------------------------------------------------------------
+
+const VALID_SRS_RATINGS = new Set(['again', 'hard', 'good', 'easy']);
+
+function normalizeSrsCard(questionId, raw) {
+  if (!isPlainObject(raw)) return null;
+  const qid =
+    typeof questionId === 'string' && questionId.trim()
+      ? questionId.trim()
+      : typeof raw.questionId === 'string' && raw.questionId.trim()
+        ? raw.questionId.trim()
+        : '';
+  if (!qid) return null;
+  if (typeof raw.dueDate !== 'string' || !DATE_KEY_RE.test(raw.dueDate.trim())) return null;
+
+  const boxNum = Number(raw.box);
+  const intervalNum = Number(raw.intervalDays);
+  const correctNum = Number(raw.correctCount);
+  const wrongNum = Number(raw.wrongCount);
+
+  return {
+    questionId: qid,
+    box: Number.isFinite(boxNum) ? Math.max(0, Math.min(5, Math.trunc(boxNum))) : 0,
+    intervalDays: Number.isFinite(intervalNum) ? Math.max(0, Math.trunc(intervalNum)) : 0,
+    dueDate: raw.dueDate.trim(),
+    lastReviewedAt:
+      typeof raw.lastReviewedAt === 'string' && raw.lastReviewedAt.trim()
+        ? raw.lastReviewedAt.trim()
+        : null,
+    lastRating:
+      typeof raw.lastRating === 'string' && VALID_SRS_RATINGS.has(raw.lastRating)
+        ? raw.lastRating
+        : null,
+    correctCount: Number.isFinite(correctNum) ? Math.max(0, Math.trunc(correctNum)) : 0,
+    wrongCount: Number.isFinite(wrongNum) ? Math.max(0, Math.trunc(wrongNum)) : 0,
+    suspended: Boolean(raw.suspended),
+  };
+}
+
+export function getSrsCards() {
+  const map = readJson(KEYS.SRS, {});
+  if (!isPlainObject(map)) return {};
+  const cleaned = {};
+  for (const [k, v] of Object.entries(map)) {
+    const n = normalizeSrsCard(k, v);
+    if (n) cleaned[n.questionId] = n;
+  }
+  return cleaned;
+}
+
+export function saveSrsCards(cardsMap) {
+  if (!isPlainObject(cardsMap)) return;
+  const cleaned = {};
+  for (const [k, v] of Object.entries(cardsMap)) {
+    const n = normalizeSrsCard(k, v);
+    if (n) cleaned[n.questionId] = n;
+  }
+  writeJson(KEYS.SRS, cleaned);
+}
+
+export function upsertSrsCard(card) {
+  const normalized = normalizeSrsCard(card?.questionId, card);
+  if (!normalized) return null;
+  const map = getSrsCards();
+  map[normalized.questionId] = normalized;
+  writeJson(KEYS.SRS, map);
+  return normalized;
+}
+
+export function deleteSrsCard(questionId) {
+  const map = getSrsCards();
+  if (!(questionId in map)) return false;
+  delete map[questionId];
+  writeJson(KEYS.SRS, map);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Full JSON backup export / import
 // ---------------------------------------------------------------------------
 
@@ -439,6 +519,7 @@ export function exportAllData() {
     prefs: getPrefs(),
     customQuestions: getCustomQuestions(),
     tasks: getTasks(),
+    srsCards: getSrsCards(),
   };
 }
 
@@ -458,6 +539,7 @@ export function importAllData(payload) {
     'prefs',
     'customQuestions',
     'tasks',
+    'srsCards',
   ];
   const presentKeys = recognizedKeys.filter((k) => k in payload && payload[k] !== undefined);
   if (presentKeys.length === 0) {
@@ -531,6 +613,21 @@ export function importAllData(payload) {
     staged.tasks = normalizedTasks;
   }
 
+  if ('srsCards' in payload && payload.srsCards !== undefined) {
+    if (!isPlainObject(payload.srsCards)) {
+      return { ok: false, error: 'Trường srsCards phải là một đối tượng hợp lệ.' };
+    }
+    const normalizedSrs = {};
+    for (const [k, v] of Object.entries(payload.srsCards)) {
+      const n = normalizeSrsCard(k, v);
+      if (!n) {
+        return { ok: false, error: 'Một hoặc nhiều thẻ ôn trong srsCards không hợp lệ.' };
+      }
+      normalizedSrs[n.questionId] = n;
+    }
+    staged.srsCards = normalizedSrs;
+  }
+
   // All validations passed — commit staged writes
   if ('wrongIds' in staged) setWrongIds(staged.wrongIds);
   if ('lessonStats' in staged) writeJson(KEYS.STATS, staged.lessonStats);
@@ -538,6 +635,7 @@ export function importAllData(payload) {
   if ('prefs' in staged) savePrefs(staged.prefs);
   if ('customQuestions' in staged) writeJson(KEYS.CUSTOM_QUESTIONS, staged.customQuestions);
   if ('tasks' in staged) saveTasks(staged.tasks);
+  if ('srsCards' in staged) writeJson(KEYS.SRS, staged.srsCards);
 
   return {
     ok: true,
@@ -548,6 +646,7 @@ export function importAllData(payload) {
       prefs: Object.keys(getPrefs()).length,
       customQuestions: getCustomQuestions().length,
       tasks: getTasks().length,
+      srsCards: Object.keys(getSrsCards()).length,
     },
   };
 }
